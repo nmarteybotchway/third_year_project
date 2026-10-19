@@ -19,10 +19,11 @@ decl_list ::= decl decl_list_tail
 decl_list_tail ::= decl decl_list_tail 
                   | epsilon 
 
-decl ::= var_decl
-      | fun_decl
+decl ::= var_type IDENT decl_tail 
+      | "void" IDENT "(" params ")" block 
 
-var_decl ::= var_type IDENT ";"
+decl_tail ::= ";" 
+            | "(" params ")" block 
 
 type_spec ::= "void"
            | var_type
@@ -30,8 +31,6 @@ type_spec ::= "void"
 var_type ::= "int"
           | "float"
           | "bool"
-
-fun_decl ::= type_spec IDENT "(" params ")" block
 
 params ::= param_list
         | "void"
@@ -81,30 +80,60 @@ return_stmt ::= "return" ";"
 
 # Operators are shown in order of increasing precedence.
 
-expr ::= IDENT "=" expr
-      | rval
+expr ::= assignment 
 
-rval ::= rval "||" rval
-      | rval "&&" rval
-      | rval "==" rval
-      | rval "!=" rval
-      | rval "<=" rval
-      | rval "<" rval
-      | rval ">=" rval
-      | rval ">" rval
-      | rval "+" rval
-      | rval "-" rval
-      | rval "*" rval
-      | rval "/" rval
-      | rval "%" rval
-      | "-" rval
-      | "!" rval
-      | "(" expr ")"
-      | IDENT
-      | IDENT "(" args ")"
-      | INT_LIT
-      | FLOAT_LIT
-      | BOOL_LIT
+assignment ::= IDENT "=" assignment 
+            | or_expr 
+
+or_expr ::= and_expr or_expr_tail
+
+or_expr_tail ::= "||" and_expr or_expr_tail
+               | epsilon
+
+and_expr ::= equality_expr and_expr_tail
+
+and_expr_tail ::= "&&" equality_expr and_expr_tail
+                | epsilon
+
+equality_expr ::= relational_expr equality_expr_tail
+
+equality_expr_tail ::= "==" relational_expr equality_expr_tail
+                     | "!=" relational_expr equality_expr_tail
+                     | epsilon
+
+relational_expr ::= additive_expr relational_expr_tail
+
+relational_expr_tail ::= "<=" additive_expr relational_expr_tail
+                       | "<" additive_expr relational_expr_tail
+                       | ">=" additive_expr relational_expr_tail
+                       | ">" additive_expr relational_expr_tail
+                       | epsilon
+
+additive_expr ::= multiplicative_expr additive_expr_tail
+
+additive_expr_tail ::= "+" multiplicative_expr additive_expr_tail
+                     | "-" multiplicative_expr additive_expr_tail
+                     | epsilon
+
+multiplicative_expr ::= unary_expr multiplicative_expr_tail
+
+multiplicative_expr_tail ::= "*" unary_expr multiplicative_expr_tail
+                           | "/" unary_expr multiplicative_expr_tail
+                           | "%" unary_expr multiplicative_expr_tail
+                           | epsilon
+
+unary_expr ::= "-" unary_expr
+             | "!" unary_expr
+             | primary_expr
+
+primary_expr ::= "(" expr ")"
+               | IDENT primary_tail
+               | INT_LIT
+               | FLOAT_LIT
+               | BOOL_LIT
+
+primary_tail ::= "(" args ")"
+               | epsilon
 
 args ::= arg_list
       | epsilon
