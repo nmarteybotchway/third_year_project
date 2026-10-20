@@ -163,6 +163,29 @@ FIRST(decl_tail) = { ";", "(" }
 FIRST(local_decls) = { int, float, bool, epsilon }
 FIRST(local_decls_tail) = { int, float, bool, epsilon }
 
+FIRST(expr) 
+= FIRST(assignment)
+= FIRST(or_expr) 
+= FIRST(and_expr) 
+= FIRST(equality_expr) 
+= FIRST(relational_expr) 
+= FIRST(additive_expr) 
+= FIRST(multiplicative_expr) 
+= FIRST(unary_expr) 
+= { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, epsilon}
+
+FIRST(or_expr_tail) = { "||", epsilon }
+FIRST(and_expr_tail) = { "&&", epsilon }
+FIRST(equality_expr_tail) = { "==", "!=", epsilon }
+FIRST(relational_expr_tail) = { "<=", "<", ">=", ">", epsilon }
+FIRST(additive_expr_tail) = { "+", "-", epsilon }
+FIRST(multiplicative_expr_tail) = { "*", "/", "%", epsilon }
+
+FIRST(primary_expr) = { "(", IDENT, INT_LIT, FLOAT_LIT, BOOL_LIT }
+FIRST(primary_tail) = { "(", epsilon }
+FIRST(args) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, epsilon}
+FIRST(arg_list) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT }
+FIRST(arg_list_tail) = { ",", epsilon }
 
 Notes
 -----
