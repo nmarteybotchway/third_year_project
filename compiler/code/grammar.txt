@@ -154,10 +154,10 @@ FIRST(while_stmt) = { "while" }
 FIRST(if_stmt) = { "if" }
 FIRST(else_stmt) = { "else", epsilon }
 FIRST(return_stmt) = { "return" }
-FIRST(extern_list) = { "extern", "epsilon" }
-FIRST(extern_list_tail) = { "extern", "epsilon" }
+FIRST(extern_list) = { "extern", epsilon }
+FIRST(extern_list_tail) = { "extern", epsilon }
 FIRST(extern) = { "extern" }
-FIRST(program) = { "extern", "epsilon" }
+FIRST(program) = { "extern", int, float, bool, void }
 FIRST(decl_list) = { int, float, bool, void }
 FIRST(decl_tail) = { ";", "(" }
 FIRST(local_decls) = { int, float, bool, epsilon }
@@ -172,7 +172,7 @@ FIRST(expr)
 = FIRST(additive_expr) 
 = FIRST(multiplicative_expr) 
 = FIRST(unary_expr) 
-= { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, epsilon}
+= { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT}
 
 FIRST(or_expr_tail) = { "||", epsilon }
 FIRST(and_expr_tail) = { "&&", epsilon }
@@ -187,6 +187,12 @@ FIRST(args) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, epsilon}
 FIRST(arg_list) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT }
 FIRST(arg_list_tail) = { ",", epsilon }
 
+FIRST(param_list) = { int, float, bool }
+FIRST(param_list_tail) = { ",", epsilon }
+FIRST(stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";" }
+FIRST(expr_stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, ";"} 
+FIRST(stmt_list) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";", epsilon }
+FIRST(stmt_list_tail) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";", epsilon }
 Notes
 -----
 
