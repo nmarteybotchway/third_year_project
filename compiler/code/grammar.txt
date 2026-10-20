@@ -142,6 +142,28 @@ arg_list ::= expr arg_list_tail
 arg_list_tail ::= "," expr arg_list_tail 
             | epsilon
 
+FIRST(var_type) = { int, float, bool }
+FIRST(type_spec) = { void, int, float, bool }
+FIRST(param) = { int, float, bool }
+FIRST(local_decl) = { int, float, bool }
+FIRST(decl) = { int, float, bool, void }
+FIRST(decl_list_tail) = { int, float, bool, void, epsilon }
+FIRST(block) = { "{" }
+FIRST(params) = { int, float, bool, void, epsilon }
+FIRST(while_stmt) = { "while" }
+FIRST(if_stmt) = { "if" }
+FIRST(else_stmt) = { "else", epsilon }
+FIRST(return_stmt) = { "return" }
+FIRST(extern_list) = { "extern", "epsilon" }
+FIRST(extern_list_tail) = { "extern", "epsilon" }
+FIRST(extern) = { "extern" }
+FIRST(program) = { "extern", "epsilon" }
+FIRST(decl_list) = { int, float, bool, void }
+FIRST(decl_tail) = { ";", "(" }
+FIRST(local_decls) = { int, float, bool, epsilon }
+FIRST(local_decls_tail) = { int, float, bool, epsilon }
+
+
 Notes
 -----
 
