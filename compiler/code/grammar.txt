@@ -193,6 +193,74 @@ FIRST(stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "
 FIRST(expr_stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, ";"} 
 FIRST(stmt_list) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";", epsilon }
 FIRST(stmt_list_tail) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";", epsilon }
+
+FOLLOW(params) = { ")" }
+FOLLOW(param_list_tail) = { ")" }
+FOLLOW(local_decls) = { "{", IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "if", "while", "return", ";", "}"}
+FOLLOW(local_decls_tail) = { "{", IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "if", "while", "return", ";", "}"}
+FOLLOW(stmt_list) = { "}" }
+FOLLOW(stmt_list_tail) = { "}" }
+FOLLOW(else_stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT,
+"{", "if", "while", "return", ";", "}"}
+FOLLOW(or_expr) = { ")", ";", "," }
+FOLLOW(or_expr_tail) = { ")", ";", "," }
+FOLLOW(and_expr) = { "||", ")", ";", "," }
+FOLLOW(and_expr_tail) = { "||", ")", ";", "," }
+FOLLOW(equality_expr) = {
+    "&&", "||", ")", ";", ","
+}
+FOLLOW(equality_expr_tail) = {
+    "&&", "||", ")", ";", ","
+}
+FOLLOW(relational_expr) = {
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(relational_expr_tail) = {
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(additive_expr) = {
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(additive_expr_tail) = {
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(multiplicative_expr) = {
+    "+", "-",
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(multiplicative_expr_tail) = {
+    "+", "-",
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(unary_expr) = {
+    "*", "/", "%",
+    "+", "-",
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(primary_expr) = {
+    "*", "/", "%",
+    "+", "-",
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(primary_tail) = {
+    "*", "/", "%",
+    "+", "-",
+    "<=", "<", ">=", ">",
+    "==", "!=", "&&", "||", ")", ";", ","
+}
+FOLLOW(args) = { ")" }
+
+FOLLOW(arg_list) = { ")" }
+
+FOLLOW(arg_list_tail) = { ")" }
+
+FOLLOW(expr) = { ")", ";", "," }
 Notes
 -----
 
