@@ -785,48 +785,118 @@ static std::unique_ptr<ASTnode> ParseExper();
 static std::vector<std::unique_ptr<ASTnode>> ParseArgs();
 static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
 
+// primary_expr ::= "(" expr ")"
+//                | IDENT primary_tail
+//                | INT_LIT
+//                | FLOAT_LIT
+//                | BOOL_LIT
 static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
-    // may call ParseExpr() and ParseArgs()
+    // May call ParseExper() for parenthesised expressions and ParseArgs()
+    // for function-call arguments.
 }
 
+// unary_expr ::= "-" unary_expr
+//              | "!" unary_expr
+//              | primary_expr
 static std::unique_ptr<ASTnode> ParseUnaryExpr() {
-    // calls ParsePrimaryExpr()
+    // Parse a unary operator and its operand, or delegate to ParsePrimaryExpr().
 }
 
+// multiplicative_expr ::= unary_expr multiplicative_expr_tail
+
+// multiplicative_expr_tail ::= "*" unary_expr multiplicative_expr_tail
+//                            | "/" unary_expr multiplicative_expr_tail
+//                            | "%" unary_expr multiplicative_expr_tail
+//                            | epsilon
+// Parse the first unary expression, then repeatedly parse "*", "/" or "%"
+// followed by another unary expression. Stop when the lookahead is not one
+// of those operators.
 static std::unique_ptr<ASTnode> ParseMultiplicativeExpr() {
-    // calls ParseUnaryExpr()
+    // Parse the first unary expression, then repeatedly parse "*", "/" or "%"
+    // followed by another unary expression. Stop when the lookahead is not one
+    // of those operators.
 }
 
+// additive_expr ::= multiplicative_expr additive_expr_tail
+
+// additive_expr_tail ::= "+" multiplicative_expr additive_expr_tail
+//                      | "-" multiplicative_expr additive_expr_tail
+//                      | epsilon
+// Parse the first multiplicative expression, then repeatedly parse "+" or "-"
+// followed by another multiplicative expression. Stop when the lookahead is not one
+// of those operators.
 static std::unique_ptr<ASTnode> ParseAdditiveExpr() {
-    // calls ParseMultiplicativeExpr()
+    // Parse the first multiplicative expression, then repeatedly parse "+" or "-"
+    // followed by another multiplicative expression. Stop when the lookahead is not one
+    // of those operators.
 }
 
+// relational_expr ::= additive_expr relational_expr_tail
+
+// relational_expr_tail ::= "<=" additive_expr relational_expr_tail
+//                        | "<" additive_expr relational_expr_tail
+//                        | ">=" additive_expr relational_expr_tail
+//                        | ">" additive_expr relational_expr_tail
+//                        | epsilon
+// Parse the first additive expression, then repeatedly parse "<=", "<", ">=", or ">"
+// followed by another additive expression. Stop when the lookahead is not one
+// of those operators.
 static std::unique_ptr<ASTnode> ParseRelationalExpr() {
-    // calls ParseAdditiveExpr()
+    // Parse the first additive expression, then repeatedly parse "<=", "<", ">=" or ">"
+    // followed by another additive expression. Stop when the lookahead is not one
+    // of those operators.
 }
 
+// equality_expr ::= relational_expr equality_expr_tail
+
+// equality_expr_tail ::= "==" relational_expr equality_expr_tail
+//                      | "!=" relational_expr equality_expr_tail
+//                      | epsilon
+// Parse the first relational expression, then repeatedly parse "==", "!="
+// followed by another relational expression. Stop when the lookahead is not one
+// of those operators.
 static std::unique_ptr<ASTnode> ParseEqualityExpr() {
-    // calls ParseRelationalExpr()
+    // Parse the first relational expression, then repeatedly parse "==" or "!="
+    // followed by another relational expression. Stop when the lookahead is not one
+    // of those operators.
 }
 
+// and_expr ::= equality_expr and_expr_tail
+
+// and_expr_tail ::= "&&" equality_expr and_expr_tail
+//                 | epsilon
+// Parse the first equality expression, then repeatedly parse "&&"
+// followed by another equality expression. Stop when the lookahead is not one
+// of those operators.
 static std::unique_ptr<ASTnode> ParseAndExpr() {
-    // calls ParseEqualityExpr()
+    // Parse the first equality expression, then repeatedly parse "&&"
+    // followed by another equality expression. Stop when the lookahead is not
+    // "&&".
 }
 
+// or_expr ::= and_expr or_expr_tail
+//
+// or_expr_tail ::= "||" and_expr or_expr_tail
+//                | epsilon
+// Parse the first AND expression, then repeatedly parse "||" followed by
+// another AND expression. Stop when the lookahead is not "||".
 static std::unique_ptr<ASTnode> ParseOrExpr() {
-    // calls ParseAndExpr()
+    // Parse the first AND expression, then repeatedly parse "||" followed by
+    // another AND expression. Stop when the lookahead is not "||".
 }
 
+// assignment ::= IDENT "=" assignment
+//              | or_expr
+// If the lookahead is IDENT followed by "=", parse a right-associative
+// assignment. Otherwise parse an OR expression.
 static std::unique_ptr<ASTnode> ParseAssignment() {
-    // calls ParseOrExpr()
+    // If the lookahead is IDENT followed by "=", parse an assignment.
+    // Otherwise parse an OR expression.
 }
 
-// expr ::= IDENT "=" expr
-//      |  rval
+// expr ::= assignment
 static std::unique_ptr<ASTnode> ParseExper() {
-  //
-  // TO BE COMPLETED
-  //
+  // Parse the complete expression starting at the assignment level.
   return nullptr;
 }
 
