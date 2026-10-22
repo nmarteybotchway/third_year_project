@@ -791,8 +791,45 @@ static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
 //                | FLOAT_LIT
 //                | BOOL_LIT
 static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
-    // May call ParseExper() for parenthesised expressions and ParseArgs()
-    // for function-call arguments.
+    if (CurTok.type == LPAR) {
+        getNextToken(); 
+
+        auto expression = ParseExper(); 
+
+        if (CurTok.type != RPAR) {
+            LogError(CurTok, "expected ')' after expression");
+        }
+        getNextToken();
+
+        return expression;
+    }
+
+    if (CurTok.type == IDENT) {
+        // Parse an identifier and its tail (which could be a function call).
+        TOKEN identifierToken = CurTok; 
+        std::string name = CurTok.getIdentifierStrr(); 
+
+        getNextToken(); 
+
+        if (CurTok.type != RPAR) {
+          return LogError(CurTok, "expected ')' after function arguments");
+        }
+
+        getNextToken(); 
+
+        return std::make_unique<VariableASTnode>(identifierToken, name); 
+    }
+    if (CurTok.type == INT_LIT) {
+        return ParseIntNumberExpr();
+    }
+    if (CurTok.type == FLOAT_LIT) {
+        return ParseFloatNumberExpr(); 
+    }
+    if (CurTok.type == BOOL_LIT) {
+        return ParseBoolExpr();
+    }
+    
+    return LogError(CurTok, "expected a primary expression");
 }
 
 // unary_expr ::= "-" unary_expr
