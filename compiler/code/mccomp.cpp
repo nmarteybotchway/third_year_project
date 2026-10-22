@@ -828,7 +828,7 @@ static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
     if (CurTok.type == BOOL_LIT) {
         return ParseBoolExpr();
     }
-    
+
     return LogError(CurTok, "expected a primary expression");
 }
 
@@ -836,7 +836,13 @@ static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
 //              | "!" unary_expr
 //              | primary_expr
 static std::unique_ptr<ASTnode> ParseUnaryExpr() {
-    // Parse a unary operator and its operand, or delegate to ParsePrimaryExpr().
+    if (CurTok.type == MINUS || CurTok.type == NOT) {
+        char op = CurTok.type == MINUS ? '-' : '!';
+        getNextToken(); 
+        auto operand = ParseUnaryExpr(); 
+        return std::make_unique<UnaryExprAST>(op, std::move(operand));
+    }
+    return ParsePrimaryExpr();
 }
 
 // multiplicative_expr ::= unary_expr multiplicative_expr_tail
