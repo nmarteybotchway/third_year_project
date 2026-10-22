@@ -781,12 +781,61 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
 //      | INT_LIT | FLOAT_LIT | BOOL_LIT
 **/
 
+static std::unique_ptr<ASTnode> ParseExper();
+static std::vector<std::unique_ptr<ASTnode>> ParseArgs();
+static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
+
+static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
+    // may call ParseExpr() and ParseArgs()
+}
+
+static std::unique_ptr<ASTnode> ParseUnaryExpr() {
+    // calls ParsePrimaryExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseMultiplicativeExpr() {
+    // calls ParseUnaryExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseAdditiveExpr() {
+    // calls ParseMultiplicativeExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseRelationalExpr() {
+    // calls ParseAdditiveExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseEqualityExpr() {
+    // calls ParseRelationalExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseAndExpr() {
+    // calls ParseEqualityExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseOrExpr() {
+    // calls ParseAndExpr()
+}
+
+static std::unique_ptr<ASTnode> ParseAssignment() {
+    // calls ParseOrExpr()
+}
+
 // expr ::= IDENT "=" expr
 //      |  rval
 static std::unique_ptr<ASTnode> ParseExper() {
   //
   // TO BE COMPLETED
   //
+  return nullptr;
+}
+
+static std::vector<std::unique_ptr<ASTnode>> ParseArgs() { 
+  // TO BE COMPLETED
+  return nullptr;
+}
+static std::vector<std::unique_ptr<ASTnode>> ParseArgList() { 
+  // TO BE COMPLETED
   return nullptr;
 }
 
