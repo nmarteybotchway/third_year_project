@@ -855,9 +855,16 @@ static std::unique_ptr<ASTnode> ParseUnaryExpr() {
 // followed by another unary expression. Stop when the lookahead is not one
 // of those operators.
 static std::unique_ptr<ASTnode> ParseMultiplicativeExpr() {
-    // Parse the first unary expression, then repeatedly parse "*", "/" or "%"
-    // followed by another unary expression. Stop when the lookahead is not one
-    // of those operators.
+    auto left = ParseUnaryExpr();
+
+    while (CurTok.type == ASTERIX || CurTok.type == DIV || CurTok.type == MOD) {
+        char op = CurTok.type == MUL ? '*' : (CurTok.type == DIV ? '/' : '%');
+        getNextToken();
+        auto right = ParseUnaryExpr();
+        left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+    }
+
+    return left;
 }
 
 // additive_expr ::= multiplicative_expr additive_expr_tail
