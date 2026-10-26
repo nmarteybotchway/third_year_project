@@ -615,9 +615,9 @@ public:
 
 };
 
-class UnaryExprAST : public AstNode {
+class UnaryExprAST : public Astnode {
   char Operation; 
-  std::unique_ptr<AstNode> Operand;
+  std::unique_ptr<Astnode> Operand;
 
 // UnaryAST - class for a unary operator and its operand, e.g -x or !flag
 public:
@@ -627,9 +627,9 @@ public:
 
 // AssignmentAST - AST node for assigning the value of an expression to an
 // identifier, such as "x = 3" or "x = y + 1"
-class AssignmentAST : public AstNode {
+class AssignmentAST : public Astnode {
   std::unique_ptr<VariableASTnode> Target; 
-  std::unique_ptr<AstNode> Value; 
+  std::unique_ptr<Astnode> Value; 
 
 public: 
   AssignmentAST(std::unique_ptr<VariableASTnode> target, 
