@@ -615,6 +615,28 @@ public:
 
 };
 
+class UnaryExprAST : public AstNode {
+  char Operation; 
+  std::unique_ptr<AstNode> Operand;
+
+// UnaryAST - class for a unary operator and its operand, e.g -x or !flag
+public:
+  UnaryExprAST(const char op, std::unique_ptr<ASTnode> operand) 
+    : Operation(op), Operand(std::move(operand)) {}
+};
+
+// AssignmentAST - AST node for assigning the value of an expression to an
+// identifier, such as "x = 3" or "x = y + 1"
+class AssignmentAST : public AstNode {
+  std::unique_ptr<VariableASTnode> Target; 
+  std::unique_ptr<AstNode> Value; 
+
+public: 
+  AssignmentAST(std::unique_ptr<VariableASTnode> target, 
+                std::unique_ptr<ASTnode> value) 
+      : Target(std::move(target), Value(std::move(value))) {}
+};
+
 /// LogError* - These are little helper function for error handling.
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
   fprintf(stderr, "%d:%d Error: %s\n", tok.lineNo, tok.columnNo, Str);
