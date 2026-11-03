@@ -1251,6 +1251,9 @@ static std::unique_ptr<ASTnode> ParseStmt() {
 // stmt_list ::= stmt stmt_list_prime
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtList() {
   std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
+  if (CurTok.type == RBRA)
+    return stmt_list;
+
   auto stmt = ParseStmt();
   if (stmt) {
     stmt_list.push_back(std::move(stmt));
@@ -1379,7 +1382,8 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
              CurTok.type == INT_LIT || CurTok.type == RETURN ||
              CurTok.type == FLOAT_LIT || CurTok.type == BOOL_LIT ||
              CurTok.type == COMMA || CurTok.type == LBRA || CurTok.type == IF ||
-             CurTok.type == WHILE) { // FOLLOW(local_decls)
+             CurTok.type == WHILE || CurTok.type == SC ||
+             CurTok.type == RBRA) { // FOLLOW(local_decls)
                                      // do nothing
   } else {
     LogError(
@@ -1539,10 +1543,7 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 
           auto P =
               ParseParams(); // parse the parameters, returns a vector of params
-          if (P.size() == 0)
-            return nullptr;
-          else
-            fprintf(stderr, "Parsed parameter list for external function\n");
+          fprintf(stderr, "Parsed parameter list for external function\n");
 
           if (CurTok.type != RPAR) // syntax error
             return LogErrorP(
