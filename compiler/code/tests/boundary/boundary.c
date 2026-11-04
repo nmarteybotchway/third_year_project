@@ -60,3 +60,8 @@ int control_test(int x) {
 
   return 0;
 }
+
+void empty_while_body(int x) {
+  while (x)
+    ;
+}

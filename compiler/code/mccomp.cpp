@@ -648,6 +648,8 @@ public:
       const ASTnode *getValue() const { return Value.get(); }
 };
 
+class EmptyStmtAST : public ASTnode {};
+
 /// LogError* - These are little helper function for error handling.
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
   fprintf(stderr, "%d:%d Error: %s\n", tok.lineNo, tok.columnNo, Str);
@@ -1065,7 +1067,7 @@ static std::unique_ptr<ASTnode> ParseExperStmt() {
 
   if (CurTok.type == SC) { // empty statement
     getNextToken();        // eat ;
-    return nullptr;
+    return std::make_unique<EmptyStmtAST>();
   } else {
     auto expr = ParseExper();
     if (expr) {
@@ -1098,7 +1100,7 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
       return nullptr;
     return Else;
   } else if (CurTok.type == NOT || CurTok.type == MINUS ||
-             CurTok.type == PLUS || CurTok.type == LPAR ||
+             CurTok.type == LPAR ||
              CurTok.type == IDENT || CurTok.type == INT_LIT ||
              CurTok.type == BOOL_LIT || CurTok.type == FLOAT_LIT ||
              CurTok.type == SC || CurTok.type == LBRA || CurTok.type == WHILE ||
@@ -1110,7 +1112,7 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
     return nullptr;
   } else
     LogError(CurTok, "expected 'else' or one of \
-    '!', '-', '+', '(' , IDENT , INT_LIT, BOOL_LIT, FLOAT_LIT, ';', \
+    '!', '-', '(' , IDENT , INT_LIT, BOOL_LIT, FLOAT_LIT, ';', \
     '{', 'while', 'if', 'else', ε, 'return', '}' ");
 
   return nullptr;
@@ -1156,7 +1158,7 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
     // return a null value
     return std::make_unique<ReturnAST>(std::move(nullptr));
   } else if (CurTok.type == NOT || CurTok.type == MINUS ||
-             CurTok.type == PLUS || CurTok.type == LPAR ||
+             CurTok.type == LPAR ||
              CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
              CurTok.type == INT_LIT ||
              CurTok.type == FLOAT_LIT) { // FIRST(expr)
@@ -1205,7 +1207,7 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
 //      |  return_stmt
 static std::unique_ptr<ASTnode> ParseStmt() {
 
-  if (CurTok.type == NOT || CurTok.type == MINUS || CurTok.type == PLUS ||
+  if (CurTok.type == NOT || CurTok.type == MINUS ||
       CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
       CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT ||
       CurTok.type == SC) { // FIRST(expr_stmt)
@@ -1269,7 +1271,7 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtList() {
 //                  |  ε
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
   std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
-  if (CurTok.type == NOT || CurTok.type == MINUS || CurTok.type == PLUS ||
+  if (CurTok.type == NOT || CurTok.type == MINUS ||
       CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
       CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT || CurTok.type == SC ||
       CurTok.type == LBRA || CurTok.type == WHILE || CurTok.type == IF ||
@@ -1287,6 +1289,8 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
   } else if (CurTok.type == RBRA) { // FOLLOW(stmt_list_prime)
     // expand by stmt_list_prime ::= ε
     // do nothing
+  } else {
+    LogError(CurTok, "expected a statement or '}' in statement list");
   }
   return stmt_list; // note stmt_list can be empty as we can have empty blocks,
                     // etc.
