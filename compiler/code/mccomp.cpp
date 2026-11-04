@@ -441,6 +441,9 @@ public:
   virtual ~ASTnode() {}
   virtual Value *codegen() { return nullptr; };
   virtual std::string to_string() const { return ""; };
+  virtual std::string to_tree_string(unsigned indent = 0) const {
+    return std::string(indent, ' ') + to_string();
+  }
 };
 
 /// IntASTnode - Class for integer literals like 1, 2, 10,
@@ -455,6 +458,9 @@ public:
   std::string to_string() const override {
     return "IntLiteral(" + Tok.lexeme + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "IntLiteral(" + Tok.lexeme + ")";
+  }
 };
 
 /// BoolASTnode - Class for boolean literals true and false,
@@ -468,6 +474,9 @@ public:
   std::string to_string() const override {
     return "BoolLiteral(" + Tok.lexeme + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "BoolLiteral(" + Tok.lexeme + ")";
+  }
 };
 
 /// FloatASTnode - Node class for floating point literals like "1.0".
@@ -480,6 +489,9 @@ public:
   const std::string &getType() const { return Tok.lexeme; }
   std::string to_string() const override {
     return "FloatLiteral(" + Tok.lexeme + ")";
+  }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "FloatLiteral(" + Tok.lexeme + ")";
   }
 };
 
@@ -500,6 +512,9 @@ public:
   const IDENT_TYPE getVarType() const { return VarType; }
   std::string to_string() const override {
     return "Variable(" + Name + ")";
+  }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "Variable(" + Name + ")";
   }
 };
 
@@ -538,6 +553,10 @@ public:
   std::string to_string() const override {
     return "LocalDecl(" + Type + " " + getName() + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "LocalDecl(" + Type + " " + getName() +
+           ")";
+  }
 };
 
 /// GlobVarDeclAST - Class for a Global variable declaration
@@ -552,6 +571,10 @@ public:
   const std::string &getName() const { return Var->getName(); }
   std::string to_string() const override {
     return "GlobalDecl(" + Type + " " + getName() + ")";
+  }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "GlobalDecl(" + Type + " " + getName() +
+           ")";
   }
 };
 
@@ -600,6 +623,12 @@ public:
     return "Binary(" + Op + ", " + Left->to_string() + ", " +
            Right->to_string() + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    std::string result = std::string(indent, ' ') + "Binary(" + Op + ")\n";
+    result += Left->to_tree_string(indent + 2) + "\n";
+    result += Right->to_tree_string(indent + 2);
+    return result;
+  }
 };
 
 /// BlockAST - Class for a block with declarations followed by statements
@@ -628,6 +657,27 @@ public:
     }
     return result + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    std::string result = std::string(indent, ' ') + "Block";
+    bool hasChildren = !LocalDecls.empty() || !Stmts.empty();
+    if (!hasChildren)
+      return result + "()";
+    result += "(\n";
+    bool first = true;
+    for (const auto &decl : LocalDecls) {
+      if (!first)
+        result += "\n";
+      result += decl->to_tree_string(indent + 2);
+      first = false;
+    }
+    for (const auto &stmt : Stmts) {
+      if (!first)
+        result += "\n";
+      result += stmt->to_tree_string(indent + 2);
+      first = false;
+    }
+    return result + "\n" + std::string(indent, ' ') + ")";
+  }
 };
 
 /// FunctionDeclAST - This class represents a function definition itself.
@@ -643,6 +693,12 @@ public:
     return "Function(" + Proto->to_string() + ", " + Block->to_string() +
            ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "Function(\n" +
+           std::string(indent + 2, ' ') + Proto->to_string() + "\n" +
+           Block->to_tree_string(indent + 2) + "\n" +
+           std::string(indent, ' ') + ")";
+  }
 };
 
 /// IfExprAST - Expression class for if/then/else.
@@ -657,6 +713,14 @@ public:
     return "If(" + Cond->to_string() + ", " + Then->to_string() + ", " +
            (Else ? Else->to_string() : "none") + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    std::string result = std::string(indent, ' ') + "If(\n" +
+                         Cond->to_tree_string(indent + 2) + "\n" +
+                         Then->to_tree_string(indent + 2);
+    if (Else)
+      result += "\n" + Else->to_tree_string(indent + 2);
+    return result + "\n" + std::string(indent, ' ') + ")";
+  }
 };
 
 /// WhileExprAST - Expression class for while.
@@ -669,6 +733,12 @@ public:
   std::string to_string() const override {
     return "While(" + Cond->to_string() + ", " + Body->to_string() + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "While(\n" +
+           Cond->to_tree_string(indent + 2) + "\n" +
+           Body->to_tree_string(indent + 2) + "\n" +
+           std::string(indent, ' ') + ")";
+  }
 };
 
 /// ReturnAST - Class for a return value
@@ -679,6 +749,13 @@ public:
   ReturnAST(std::unique_ptr<ASTnode> value) : Val(std::move(value)) {}
   std::string to_string() const override {
     return Val ? "Return(" + Val->to_string() + ")" : "Return()";
+  }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    if (!Val)
+      return std::string(indent, ' ') + "Return()";
+    return std::string(indent, ' ') + "Return(\n" +
+           Val->to_tree_string(indent + 2) + "\n" +
+           std::string(indent, ' ') + ")";
   }
 };
 
@@ -700,6 +777,18 @@ public:
       result += ", " + arg->to_string();
     return result + ")";
   }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    std::string result = std::string(indent, ' ') + "Call(" + Callee + ")";
+    if (ArgsList.empty())
+      return result;
+    result += "\n";
+    for (size_t i = 0; i < ArgsList.size(); ++i) {
+      if (i != 0)
+        result += "\n";
+      result += ArgsList[i]->to_tree_string(indent + 2);
+    }
+    return result;
+  }
 };
 
 class UnaryExprAST : public ASTnode {
@@ -715,6 +804,11 @@ public:
     std::string to_string() const override {
       return "Unary(" + std::string(1, Operation) + ", " +
              Operand->to_string() + ")";
+    }
+    std::string to_tree_string(unsigned indent = 0) const override {
+      return std::string(indent, ' ') + "Unary(" +
+             std::string(1, Operation) + ")\n" +
+             Operand->to_tree_string(indent + 2);
     }
 };
 
@@ -735,11 +829,20 @@ public:
         return "Assignment(" + Target->to_string() + ", " +
                Value->to_string() + ")";
       }
+      std::string to_tree_string(unsigned indent = 0) const override {
+        return std::string(indent, ' ') + "Assignment(\n" +
+               Target->to_tree_string(indent + 2) + "\n" +
+               Value->to_tree_string(indent + 2) + "\n" +
+               std::string(indent, ' ') + ")";
+      }
 };
 
 class EmptyStmtAST : public ASTnode {
 public:
   std::string to_string() const override { return "EmptyStmt"; }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "EmptyStmt";
+  }
 };
 
 class ExternDeclAST : public DeclAST {
@@ -750,6 +853,11 @@ public:
       : Proto(std::move(proto)) {}
   std::string to_string() const override {
     return "Extern(" + Proto->to_string() + ")";
+  }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "Extern(\n" +
+           std::string(indent + 2, ' ') + Proto->to_string() + "\n" +
+           std::string(indent, ' ') + ")";
   }
 };
 
@@ -768,6 +876,18 @@ public:
       result += Decls[i]->to_string();
     }
     return result + ")";
+  }
+  std::string to_tree_string(unsigned indent = 0) const override {
+    std::string result = std::string(indent, ' ') + "Program";
+    if (Decls.empty())
+      return result + "()";
+    result += "(\n";
+    for (size_t i = 0; i < Decls.size(); ++i) {
+      if (i != 0)
+        result += "\n";
+      result += Decls[i]->to_tree_string(indent + 2);
+    }
+    return result + "\n" + std::string(indent, ' ') + ")";
   }
 };
 
@@ -1710,7 +1830,7 @@ int main(int argc, char **argv) {
   auto program = parser();
   fprintf(stderr, "Parsing Finished\n");
   printf("********************* AST (begin) *******************************\n");
-  printf("%s\n", program->to_string().c_str());
+  printf("%s\n", program->to_tree_string().c_str());
   printf("********************* AST (end) *********************************\n");
 
   printf(
