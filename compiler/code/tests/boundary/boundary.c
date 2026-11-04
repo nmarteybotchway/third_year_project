@@ -1,3 +1,7 @@
+extern int no_args_explicit(void);
+extern int no_args_empty();
+int global_value;
+
 void empty() {
 }
 
@@ -64,4 +68,11 @@ int control_test(int x) {
 void empty_while_body(int x) {
   while (x)
     ;
+}
+
+int all_operators(int a, int b) {
+  int value;
+  value = a || b && a == b != a < b <= a > b >= a +
+          b - a * b / a % b;
+  return nested(nested(a), nested(b, a));
 }
