@@ -441,6 +441,9 @@ class IntASTnode : public ASTnode {
 public:
   IntASTnode(TOKEN tok, int val) : Val(val), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
+  std::string to_string() const override {
+    return "IntLiteral(" + Tok.lexeme + ")";
+  }
 };
 
 /// BoolASTnode - Class for boolean literals true and false,
@@ -451,6 +454,9 @@ class BoolASTnode : public ASTnode {
 public:
   BoolASTnode(TOKEN tok, bool B) : Bool(B), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
+  std::string to_string() const override {
+    return "BoolLiteral(" + Tok.lexeme + ")";
+  }
 };
 
 /// FloatASTnode - Node class for floating point literals like "1.0".
@@ -461,6 +467,9 @@ class FloatASTnode : public ASTnode {
 public:
   FloatASTnode(TOKEN tok, double Val) : Val(Val), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
+  std::string to_string() const override {
+    return "FloatLiteral(" + Tok.lexeme + ")";
+  }
 };
 
 /// VariableASTnode - Class for referencing a variable (i.e. identifier), like
@@ -478,6 +487,9 @@ public:
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
+  std::string to_string() const override {
+    return "Variable(" + Name + ")";
+  }
 };
 
 /// ParamAST - Class for a parameter declaration
@@ -490,6 +502,9 @@ public:
       : Name(name), Type(type) {}
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Type; }
+  std::string to_string() const {
+    return Type + " " + Name;
+  }
 };
 
 /// DeclAST - Base class for declarations, variables and functions
@@ -509,6 +524,9 @@ public:
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
+  std::string to_string() const override {
+    return "LocalDecl(" + Type + " " + getName() + ")";
+  }
 };
 
 /// GlobVarDeclAST - Class for a Global variable declaration
@@ -521,6 +539,9 @@ public:
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
+  std::string to_string() const override {
+    return "GlobalDecl(" + Type + " " + getName() + ")";
+  }
 };
 
 /// FunctionPrototypeAST - Class for a function declaration's signature
@@ -538,6 +559,18 @@ public:
   const std::string &getType() const { return Type; }
   int getSize() const { return Params.size(); }
   std::vector<std::unique_ptr<ParamAST>> &getParams() { return Params; }
+  const std::vector<std::unique_ptr<ParamAST>> &getParams() const {
+    return Params;
+  }
+  std::string to_string() const {
+    std::string result = Type + " " + Name + "(";
+    for (size_t i = 0; i < Params.size(); ++i) {
+      if (i != 0)
+        result += ", ";
+      result += Params[i]->to_string();
+    }
+    return result + ")";
+  }
 };
 
 class ExprAST : public ASTnode {
@@ -552,6 +585,10 @@ public:
   const ASTnode *getLeft() const { return Left.get(); }
   const ASTnode *getRight() const { return Right.get(); }
   const std::string &getOp() const { return Op; }
+  std::string to_string() const override {
+    return "Binary(" + Op + ", " + Left->to_string() + ", " +
+           Right->to_string() + ")";
+  }
 };
 
 /// BlockAST - Class for a block with declarations followed by statements
@@ -563,6 +600,23 @@ public:
   BlockAST(std::vector<std::unique_ptr<VarDeclAST>> localDecls,
            std::vector<std::unique_ptr<ASTnode>> stmts)
       : LocalDecls(std::move(localDecls)), Stmts(std::move(stmts)) {}
+  std::string to_string() const override {
+    std::string result = "Block(";
+    bool first = true;
+    for (const auto &decl : LocalDecls) {
+      if (!first)
+        result += ", ";
+      result += decl->to_string();
+      first = false;
+    }
+    for (size_t i = 0; i < Stmts.size(); ++i) {
+      if (!first)
+        result += ", ";
+      result += Stmts[i]->to_string();
+      first = false;
+    }
+    return result + ")";
+  }
 };
 
 /// FunctionDeclAST - This class represents a function definition itself.
@@ -574,6 +628,10 @@ public:
   FunctionDeclAST(std::unique_ptr<FunctionPrototypeAST> Proto,
                   std::unique_ptr<ASTnode> Block)
       : Proto(std::move(Proto)), Block(std::move(Block)) {}
+  std::string to_string() const override {
+    return "Function(" + Proto->to_string() + ", " + Block->to_string() +
+           ")";
+  }
 };
 
 /// IfExprAST - Expression class for if/then/else.
@@ -584,7 +642,10 @@ public:
   IfExprAST(std::unique_ptr<ASTnode> Cond, std::unique_ptr<ASTnode> Then,
             std::unique_ptr<ASTnode> Else)
       : Cond(std::move(Cond)), Then(std::move(Then)), Else(std::move(Else)) {}
-
+  std::string to_string() const override {
+    return "If(" + Cond->to_string() + ", " + Then->to_string() + ", " +
+           (Else ? Else->to_string() : "none") + ")";
+  }
 };
 
 /// WhileExprAST - Expression class for while.
@@ -594,7 +655,9 @@ class WhileExprAST : public ASTnode {
 public:
   WhileExprAST(std::unique_ptr<ASTnode> cond, std::unique_ptr<ASTnode> body)
       : Cond(std::move(cond)), Body(std::move(body)) {}
-
+  std::string to_string() const override {
+    return "While(" + Cond->to_string() + ", " + Body->to_string() + ")";
+  }
 };
 
 /// ReturnAST - Class for a return value
@@ -603,7 +666,9 @@ class ReturnAST : public ASTnode {
 
 public:
   ReturnAST(std::unique_ptr<ASTnode> value) : Val(std::move(value)) {}
-
+  std::string to_string() const override {
+    return Val ? "Return(" + Val->to_string() + ")" : "Return()";
+  }
 };
 
 /// ArgsAST - Class for a function argumetn in a function call
@@ -618,7 +683,12 @@ public:
   const std::vector<std::unique_ptr<ASTnode>> &getArgs() const {
     return ArgsList; 
   } 
-
+  std::string to_string() const override {
+    std::string result = "Call(" + Callee;
+    for (const auto &arg : ArgsList)
+      result += ", " + arg->to_string();
+    return result + ")";
+  }
 };
 
 class UnaryExprAST : public ASTnode {
@@ -631,6 +701,10 @@ public:
     : Operation(op), Operand(std::move(operand)) {}
     char getOperation() const { return Operation; }
     const ASTnode *getOperand() const { return Operand.get(); }
+    std::string to_string() const override {
+      return "Unary(" + std::string(1, Operation) + ", " +
+             Operand->to_string() + ")";
+    }
 };
 
 // AssignmentAST - AST node for assigning the value of an expression to an
@@ -646,9 +720,45 @@ public:
 
       const VariableASTnode *getTarget() const { return Target.get(); }
       const ASTnode *getValue() const { return Value.get(); }
+      std::string to_string() const override {
+        return "Assignment(" + Target->to_string() + ", " +
+               Value->to_string() + ")";
+      }
 };
 
-class EmptyStmtAST : public ASTnode {};
+class EmptyStmtAST : public ASTnode {
+public:
+  std::string to_string() const override { return "EmptyStmt"; }
+};
+
+class ExternDeclAST : public DeclAST {
+  std::unique_ptr<FunctionPrototypeAST> Proto;
+
+public:
+  explicit ExternDeclAST(std::unique_ptr<FunctionPrototypeAST> proto)
+      : Proto(std::move(proto)) {}
+  std::string to_string() const override {
+    return "Extern(" + Proto->to_string() + ")";
+  }
+};
+
+class ProgramAST : public ASTnode {
+  std::vector<std::unique_ptr<DeclAST>> Decls;
+
+public:
+  void addDeclaration(std::unique_ptr<DeclAST> decl) {
+    Decls.push_back(std::move(decl));
+  }
+  std::string to_string() const override {
+    std::string result = "Program(";
+    for (size_t i = 0; i < Decls.size(); ++i) {
+      if (i != 0)
+        result += ", ";
+      result += Decls[i]->to_string();
+    }
+    return result + ")";
+  }
+};
 
 /// LogError* - These are little helper function for error handling.
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
@@ -1609,21 +1719,38 @@ static void ParseExternList() {
 }
 
 // program ::= extern_list decl_list
-static void parser() {
+static std::unique_ptr<ProgramAST> parser() {
+  auto program = std::make_unique<ProgramAST>();
+
   if (CurTok.type == EOF_TOK) {
     LogError(CurTok, "expected at least one declaration");
   }
 
-  ParseExternList();
+  while (CurTok.type == EXTERN) {
+    auto prototype = ParseExtern();
+    if (prototype)
+      program->addDeclaration(
+          std::make_unique<ExternDeclAST>(std::move(prototype)));
+  }
+
   if (CurTok.type == EOF_TOK) {
     LogError(CurTok, "expected a declaration after extern declarations");
   }
 
-  ParseDeclList();
+  while (CurTok.type == VOID_TOK || CurTok.type == INT_TOK ||
+         CurTok.type == FLOAT_TOK || CurTok.type == BOOL_TOK) {
+    auto declaration = ParseDecl();
+    if (declaration) {
+      auto *decl = static_cast<DeclAST *>(declaration.release());
+      program->addDeclaration(std::unique_ptr<DeclAST>(decl));
+    }
+  }
 
   if (CurTok.type != EOF_TOK) {
     LogError(CurTok, "unexpected token after program declarations");
   }
+
+  return program;
 }
 
 //===----------------------------------------------------------------------===//
@@ -1666,8 +1793,11 @@ int main(int argc, char **argv) {
   // Make the module, which holds all the code.
   TheModule = std::make_unique<Module>("mini-c", TheContext);
 
-  parser();
+  auto program = parser();
   fprintf(stderr, "Parsing Finished\n");
+  printf("********************* AST (begin) *******************************\n");
+  printf("%s\n", program->to_string().c_str());
+  printf("********************* AST (end) *********************************\n");
 
   printf(
       "********************* FINAL IR (begin) ****************************\n");
