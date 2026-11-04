@@ -1606,14 +1606,20 @@ static void ParseExternList() {
 
 // program ::= extern_list decl_list
 static void parser() {
-  if (CurTok.type == EOF_TOK)
-    return;
+  if (CurTok.type == EOF_TOK) {
+    LogError(CurTok, "expected at least one declaration");
+  }
+
   ParseExternList();
-  if (CurTok.type == EOF_TOK)
-    return;
+  if (CurTok.type == EOF_TOK) {
+    LogError(CurTok, "expected a declaration after extern declarations");
+  }
+
   ParseDeclList();
-  if (CurTok.type == EOF_TOK)
-    return;
+
+  if (CurTok.type != EOF_TOK) {
+    LogError(CurTok, "unexpected token after program declarations");
+  }
 }
 
 //===----------------------------------------------------------------------===//
