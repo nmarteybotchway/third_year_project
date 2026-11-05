@@ -485,11 +485,11 @@ public:
 
 /// FloatASTnode - Node class for floating point literals like "1.0".
 class FloatASTnode : public ASTnode {
-  double Val;
+  float Val;
   TOKEN Tok;
 
 public:
-  FloatASTnode(TOKEN tok, double Val) : Val(Val), Tok(tok) {}
+  FloatASTnode(TOKEN tok, float Val) : Val(Val), Tok(tok) {}
   const std::string &getType() const { return Tok.lexeme; }
   std::string to_string() const override {
     return "FloatLiteral(" + Tok.lexeme + ")";
@@ -842,23 +842,23 @@ public:
 // identifier, such as "x = 3" or "x = y + 1"
 class AssignmentAST : public ASTnode {
   std::unique_ptr<VariableASTnode> Target; 
-  std::unique_ptr<ASTnode> Value; 
+  std::unique_ptr<ASTnode> AssignedValue;
 
 public: 
   AssignmentAST(std::unique_ptr<VariableASTnode> target, 
                 std::unique_ptr<ASTnode> value) 
-      : Target(std::move(target)), Value(std::move(value)) {}
+      : Target(std::move(target)), AssignedValue(std::move(value)) {}
 
       const VariableASTnode *getTarget() const { return Target.get(); }
-      const ASTnode *getValue() const { return Value.get(); }
+      const ASTnode *getValue() const { return AssignedValue.get(); }
       std::string to_string() const override {
         return "Assignment(" + Target->to_string() + ", " +
-               Value->to_string() + ")";
+               AssignedValue->to_string() + ")";
       }
       std::string to_tree_string(unsigned indent = 0) const override {
         return std::string(indent, ' ') + "Assignment(\n" +
                Target->to_tree_string(indent + 2) + "\n" +
-               Value->to_tree_string(indent + 2) + "\n" +
+               AssignedValue->to_tree_string(indent + 2) + "\n" +
                std::string(indent, ' ') + ")";
       }
   Value *codegen() override; 
@@ -1826,6 +1826,27 @@ static std::unique_ptr<ProgramAST> parser() {
 static LLVMContext TheContext;
 static IRBuilder<> Builder(TheContext);
 static std::unique_ptr<Module> TheModule;
+
+[[noreturn]] static void CodegenError(const std::string &message) {
+  fprintf(stderr, "Code generation error: %s\n", message.c_str());
+  std::exit(2);
+}
+
+static Type *getLLVMType(const std::string &type) {
+  if (type == "int")
+    return Type::getInt32Ty(TheContext);
+
+  if (type == "float")
+    return Type::getFloatTy(TheContext);
+
+  if (type == "bool")
+    return Type::getInt1Ty(TheContext);
+
+  if (type == "void")
+    return Type::getVoidTy(TheContext);
+
+  CodegenError("unknown MiniC type '" + type + "'");
+}
 
 Value *IntASTnode::codegen() {
   return ConstantInt::get(
