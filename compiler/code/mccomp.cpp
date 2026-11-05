@@ -461,6 +461,8 @@ public:
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "IntLiteral(" + Tok.lexeme + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// BoolASTnode - Class for boolean literals true and false,
@@ -477,6 +479,8 @@ public:
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "BoolLiteral(" + Tok.lexeme + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// FloatASTnode - Node class for floating point literals like "1.0".
@@ -493,6 +497,8 @@ public:
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "FloatLiteral(" + Tok.lexeme + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// VariableASTnode - Class for referencing a variable (i.e. identifier), like
@@ -516,6 +522,8 @@ public:
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "Variable(" + Name + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// ParamAST - Class for a parameter declaration
@@ -557,6 +565,7 @@ public:
     return std::string(indent, ' ') + "LocalDecl(" + Type + " " + getName() +
            ")";
   }
+  Value *codegen() override; 
 };
 
 /// GlobVarDeclAST - Class for a Global variable declaration
@@ -576,6 +585,8 @@ public:
     return std::string(indent, ' ') + "GlobalDecl(" + Type + " " + getName() +
            ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// FunctionPrototypeAST - Class for a function declaration's signature
@@ -629,6 +640,8 @@ public:
     result += Right->to_tree_string(indent + 2);
     return result;
   }
+
+  Value *codegen() override; 
 };
 
 /// BlockAST - Class for a block with declarations followed by statements
@@ -678,6 +691,8 @@ public:
     }
     return result + "\n" + std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// FunctionDeclAST - This class represents a function definition itself.
@@ -699,6 +714,8 @@ public:
            Block->to_tree_string(indent + 2) + "\n" +
            std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override;
 };
 
 /// IfExprAST - Expression class for if/then/else.
@@ -721,6 +738,8 @@ public:
       result += "\n" + Else->to_tree_string(indent + 2);
     return result + "\n" + std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override;
 };
 
 /// WhileExprAST - Expression class for while.
@@ -739,6 +758,8 @@ public:
            Body->to_tree_string(indent + 2) + "\n" +
            std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// ReturnAST - Class for a return value
@@ -757,6 +778,8 @@ public:
            Val->to_tree_string(indent + 2) + "\n" +
            std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override; 
 };
 
 /// ArgsAST - Class for a function argument in a function call
@@ -789,6 +812,8 @@ public:
     }
     return result;
   }
+
+  Value *codegen() override;
 };
 
 class UnaryExprAST : public ASTnode {
@@ -810,6 +835,7 @@ public:
              std::string(1, Operation) + ")\n" +
              Operand->to_tree_string(indent + 2);
     }
+  Value *codegen() override; 
 };
 
 // AssignmentAST - AST node for assigning the value of an expression to an
@@ -835,6 +861,7 @@ public:
                Value->to_tree_string(indent + 2) + "\n" +
                std::string(indent, ' ') + ")";
       }
+  Value *codegen() override; 
 };
 
 class EmptyStmtAST : public ASTnode {
@@ -843,6 +870,7 @@ public:
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "EmptyStmt";
   }
+  Value *codegen() override;
 };
 
 class ExternDeclAST : public DeclAST {
@@ -859,6 +887,8 @@ public:
            std::string(indent + 2, ' ') + Proto->to_string() + "\n" +
            std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override;
 };
 
 class ProgramAST : public ASTnode {
@@ -889,6 +919,8 @@ public:
     }
     return result + "\n" + std::string(indent, ' ') + ")";
   }
+
+  Value *codegen() override;
 };
 
 /// LogError* - These are little helper function for error handling.
@@ -1795,6 +1827,13 @@ static LLVMContext TheContext;
 static IRBuilder<> Builder(TheContext);
 static std::unique_ptr<Module> TheModule;
 
+Value *IntASTnode::codegen() {
+  return ConstantInt::get(
+    Type::getInt32Ty(TheContext), 
+    Val, 
+    true
+  );
+}
 //===----------------------------------------------------------------------===//
 // AST Printer
 //===----------------------------------------------------------------------===//
