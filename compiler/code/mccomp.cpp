@@ -1827,6 +1827,15 @@ static LLVMContext TheContext;
 static IRBuilder<> Builder(TheContext);
 static std::unique_ptr<Module> TheModule;
 
+// Synmbol table for all functions 
+static std::map<std::string, Function*> NamedFunctions; 
+
+// Global variables 
+static std::map<std::string, GlobalVariable*> GlobalNamedValues; 
+
+// Local variables - one map per active scope
+static std::vector<std::map<std::string, AllocaInst*>> LocalScopes; 
+
 [[noreturn]] static void CodegenError(const std::string &message) {
   fprintf(stderr, "Code generation error: %s\n", message.c_str());
   std::exit(2);
@@ -1850,10 +1859,81 @@ static Type *getLLVMType(const std::string &type) {
 
 Value *IntASTnode::codegen() {
   return ConstantInt::get(
-    Type::getInt32Ty(TheContext), 
+    getLLVMType("int"),
     Val, 
     true
   );
+}
+
+Value *FloatASTnode::codegen() {
+  return ConstantFP::get(
+    getLLVMType("float"),
+    Val
+  );
+}
+
+Value *BoolASTnode::codegen() {
+  return ConstantInt::get(getLLVMType("bool"), Bool ? 1 : 0);
+}
+
+Value *VariableASTnode::codegen() {
+
+}
+
+Value *VarDeclAST::codegen() {
+
+}
+
+Value *GlobVarDeclAST::codegen() {
+
+}
+
+Value ExprAST::codegen() {
+
+}
+
+Value BlockAST::codegen() {
+
+}
+
+Value FunctionDeclAST::codegen() {
+
+}
+
+Value IfExprAST::codegen() {
+
+}
+
+Value WhileExprAST::codegen() {
+
+}
+
+Value ReturnAST::codegen() {
+
+}
+
+Value ArgsAST::codegen() {
+
+}
+
+Value UnaryExprAST::codegen() {
+
+}
+
+Value AssignmentAST::codegen() {
+
+}
+
+Value EmptyStmtAST::codegen() {
+
+}
+
+Value ExternDeclAST::codegen() {
+
+}
+
+Value ProgramAST::codegen() {
+  
 }
 //===----------------------------------------------------------------------===//
 // AST Printer
