@@ -1888,52 +1888,52 @@ Value *GlobVarDeclAST::codegen() {
 
 }
 
-Value ExprAST::codegen() {
+Value *ExprAST::codegen() {
 
 }
 
-Value BlockAST::codegen() {
+Value *BlockAST::codegen() {
 
 }
 
-Value FunctionDeclAST::codegen() {
+Value *FunctionDeclAST::codegen() {
 
 }
 
-Value IfExprAST::codegen() {
+Value *IfExprAST::codegen() {
 
 }
 
-Value WhileExprAST::codegen() {
+Value *WhileExprAST::codegen() {
 
 }
 
-Value ReturnAST::codegen() {
+Value *ReturnAST::codegen() {
 
 }
 
-Value ArgsAST::codegen() {
+Value *ArgsAST::codegen() {
 
 }
 
-Value UnaryExprAST::codegen() {
+Value *UnaryExprAST::codegen() {
 
 }
 
-Value AssignmentAST::codegen() {
+Value *AssignmentAST::codegen() {
 
 }
 
-Value EmptyStmtAST::codegen() {
+Value *EmptyStmtAST::codegen() {
 
 }
 
-Value ExternDeclAST::codegen() {
+Value *ExternDeclAST::codegen() {
 
 }
 
-Value ProgramAST::codegen() {
-  
+Value *ProgramAST::codegen() {
+
 }
 //===----------------------------------------------------------------------===//
 // AST Printer
