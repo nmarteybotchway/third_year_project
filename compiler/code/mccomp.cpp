@@ -1836,6 +1836,8 @@ static std::map<std::string, GlobalVariable*> GlobalNamedValues;
 // Local variables - one map per active scope
 static std::vector<std::map<std::string, AllocaInst*>> LocalScopes; 
 
+// Useful codegen helper methods. 
+
 [[noreturn]] static void CodegenError(const std::string &message) {
   fprintf(stderr, "Code generation error: %s\n", message.c_str());
   std::exit(2);
@@ -1857,6 +1859,17 @@ static Type *getLLVMType(const std::string &type) {
   CodegenError("unknown MiniC type '" + type + "'");
 }
 
+static AllocaInst *lookupLocal(const std::string &name) {
+  for (auto scope = LocalScopes.rbegin(); scope != LocalScopes.rend(); ++scope) {
+    auto it = scope->find(name); 
+    if (it != scope->end())
+      return it->second;
+  }
+  return nullptr; 
+}
+
+// AST codegen methods. 
+
 Value *IntASTnode::codegen() {
   return ConstantInt::get(
     getLLVMType("int"),
@@ -1877,15 +1890,64 @@ Value *BoolASTnode::codegen() {
 }
 
 Value *VariableASTnode::codegen() {
+  if (AllocaInst *local = lookupLocal(Name)) {
+    return Builder.CreateLoad(
+      local->getAllocatedType(),
+      local, 
+      Name + ".value"
+    ); 
+  }
 
+  auto global = GlobalNamedValues.find(Name); 
+  if (global != GlobalNamedValues.end()) {
+    GlobalVariable *variable = global->second; 
+
+    return Builder.CreateLoad(
+      variable->getValueType(), 
+      variable, 
+      Name + ".value"
+    );
+  }
 }
 
 Value *VarDeclAST::codegen() {
+  if (LocalScopes.empty())
+    CodegenError("local declaration outside a function scope"); 
+  
+    auto &currentScope = LocalScopes.back(); 
 
+    if (currentScope.contains(getName())) 
+      CodegenError("duplicate local variable '" + getName() + "'");
+
+    AllocaInst *allocation = Builder.CreateAlloca(
+      getLLVMType(Type), 
+      nullptr, 
+      getName()
+    ); 
+
+    currentScope[getName()] = allocation; 
+
+    return allocation;
 }
 
 Value *GlobVarDeclAST::codegen() {
+  if (GlobalNamedValues.contains(getName())) 
+    CodegenError("duplicate global variable '" + getName() + "'"); 
 
+  Type *llvmType = getLLVMType(Type); 
+
+  auto *global = new GlobalVariable(
+    *TheModule, 
+    llvmType, 
+    false, 
+    GlobalValue::ExternalLinkage, 
+    Constant::getNullValue(llvmType), 
+    getName()
+  ); 
+
+  GlobalNamedValues[getName()] = global; 
+
+  return global;
 }
 
 Value *ExprAST::codegen() {
