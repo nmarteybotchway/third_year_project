@@ -826,6 +826,7 @@ public:
     : Operation(op), Operand(std::move(operand)) {}
     char getOperation() const { return Operation; }
     const ASTnode *getOperand() const { return Operand.get(); }
+    ASTnode *getOperand() const { return Operand.get(); }
     std::string to_string() const override {
       return "Unary(" + std::string(1, Operation) + ", " +
              Operand->to_string() + ")";
@@ -886,6 +887,9 @@ public:
     return std::string(indent, ' ') + "Extern(\n" +
            std::string(indent + 2, ' ') + Proto->to_string() + "\n" +
            std::string(indent, ' ') + ")";
+  }
+  const FunctionPrototypeAST *getPrototype() const {
+    return Proto.get();
   }
 
   Value *codegen() override;
@@ -1951,10 +1955,38 @@ Value *GlobVarDeclAST::codegen() {
 }
 
 Value *ExprAST::codegen() {
+  const FunctionPrototypeAST *prototype = getPrototype(); 
+  const std::string &name = prototype->getName(); 
+
+  if (NamedFunctions.contains(name))
+    CodegenError("duplicate function declaration '" + name + "'"); 
+
+  std::vector<Type *> parameterTypes; 
+
+  for (const auto &param : prototype->getParams()) {
+    parameterTypes.push_back(getLLVMType(param->getType())); 
+  }
+
+  Type *returnType = getLLVMType(prototype->getType()); 
+
+  FunctionType *functionType = 
+    FunctionType::get(returnType, parameterTypes, false); 
+  
+  Function *function = Function::Create(
+    functionType, 
+    Function::ExternalLinkage, 
+    name, 
+    TheModule.get()
+  ); 
+
+  NamedFunctions[name] = function; 
+
+  return function;
 
 }
 
 Value *BlockAST::codegen() {
+
 
 }
 
@@ -1979,7 +2011,47 @@ Value *ArgsAST::codegen() {
 }
 
 Value *UnaryExprAST::codegen() {
+  Value *value = getOperand()->codegen(); 
 
+  if (!value) 
+    CodegenError("failed to generate the unary operand");
+
+  if (getOperation() == '-') {
+    if (value->getType()->isIntegerTy()) 
+      return Builder.CreateNeg(value, "negtmp");
+    
+    if (value->getType()->isFloatTy())
+      return Builder.CreateFNeg(value, "fnegtmp");
+
+    CodegenError("unary '-' requires an integer or a float")
+  }
+
+  if (getOperration() == '!') {
+    if (value->getType()->isIntegerTy(1)) {
+      return Builder.CreateICmpEQ(
+        value, 
+        ConstantInt::get(Type::getInt1Ty(TheContext), 0), 
+        "nottmp");
+    }
+
+    if (value->getType()->isIntegerTy(32)) {
+      return Builder.CreateICmpEQ(
+        value, 
+        ConstantInt::get(Type::getInt32Ty(TheContext), 0), 
+        "nottmp");
+    }
+
+    if (value->getType()->isFloatTy()) {
+      return Builder.CreateFCmpOEQ(
+        value, 
+        ConstantFP::get(Type::getFloatTy(TheContext), 0.0), 
+        "nottmp");
+    }
+
+    CodegenError("logical '!' requires a scalar value"); 
+  }
+  
+  CodegenError("unknown unary operator");
 }
 
 Value *AssignmentAST::codegen() {
@@ -1987,7 +2059,7 @@ Value *AssignmentAST::codegen() {
 }
 
 Value *EmptyStmtAST::codegen() {
-
+  return nullptr;
 }
 
 Value *ExternDeclAST::codegen() {
