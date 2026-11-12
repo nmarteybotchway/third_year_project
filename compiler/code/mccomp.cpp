@@ -856,6 +856,15 @@ public:
         return "Assignment(" + Target->to_string() + ", " +
                AssignedValue->to_string() + ")";
       }
+
+      VariableASTnode *getTarget() {
+        return Target.get();
+      }
+
+      ASTnode *getValue() {
+        return AssignedValue.get();
+      }
+
       std::string to_tree_string(unsigned indent = 0) const override {
         return std::string(indent, ' ') + "Assignment(\n" +
                Target->to_tree_string(indent + 2) + "\n" +
@@ -1986,6 +1995,19 @@ Value *ExprAST::codegen() {
 }
 
 Value *BlockAST::codegen() {
+  LocalScopes.push_back(); 
+
+  Value *lastValue = nullptr; 
+
+  for (auto &declaration : LocalDecls) {
+    declaration->codegen();
+  }
+
+  for (auto &statement : Stmts) {
+    if (Builder.GetInsertBlock()->getTerminator())
+      break;
+    lastValue = statement->codegen();
+  }
 
 
 }
@@ -2078,6 +2100,41 @@ Value *UnaryExprAST::codegen() {
 }
 
 Value *AssignmentAST::codegen() {
+  const std::string &name = getTarget()->getName();
+
+  AllocaInst *local = lookupLocal(name); 
+  GlobalVariable *global = nullptr; 
+
+  Type *targetType = nullptr; 
+  Value *storage = nullptr;
+
+  if (local) {
+    storage = local; 
+    targetType = local->getAllocatedType();
+  } else {
+    auto globalNamedValue = GlobalNamedValues.find(name); 
+
+    if (globalNamedValue != GlobalNamedValues.end()) {
+      global = globalNamedValue->second; 
+      storage = global; 
+      targetType = global->getValueType();
+    }
+  }
+
+  if (!storage)
+    CodegenError("assignment to undeclared variabled '" + name + "'");
+
+  Value value = getValue()->codegen(); 
+
+  if (!value) 
+    CodegenError("assignment to undeclared variable '" + "'"); 
+
+  if (value->getType() != targetType) 
+    CodegenError("assignment type does not match variable '" + name + "'"); 
+
+  Builder.CreateStore(value, storage); 
+
+  return value;
 
 }
 
