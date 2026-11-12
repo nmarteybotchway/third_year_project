@@ -2003,7 +2003,30 @@ Value *WhileExprAST::codegen() {
 }
 
 Value *ReturnAST::codegen() {
+  BasicBlock *block = Builder.GetInsertBlock(); 
 
+  if (!block) 
+    CodegenError("return outside a function"); 
+
+  Function *function = block->getParent();
+  Type *returnType = function->getReturnType(); 
+
+  if (!getValue()) {
+    if (!returnType->isVoidTy())
+      CodegenError("non-void function must return a value");
+    
+    return Builder.CreateRetVoid(); 
+  }
+
+  if (returnType->isVoidTy()) 
+    CodegenError("void function cannot return a value"); 
+  
+  Value *value = getValue()->codegen(); 
+
+  if (value->getType() != returnType)
+    CodegenError("return type does not match function return type");
+
+  return Builder.CreateRet(value);
 }
 
 Value *ArgsAST::codegen() {
@@ -2050,7 +2073,7 @@ Value *UnaryExprAST::codegen() {
 
     CodegenError("logical '!' requires a scalar value"); 
   }
-  
+
   CodegenError("unknown unary operator");
 }
 
