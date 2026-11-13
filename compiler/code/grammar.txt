@@ -196,6 +196,15 @@ FIRST(stmt_list_tail) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{
 
 FOLLOW(params) = { ")" }
 FOLLOW(param_list_tail) = { ")" }
+FOLLOW(program) = { EOF }
+FOLLOW(extern_list) = { int, float, bool, void }
+FOLLOW(extern_list_tail) = { int, float, bool, void }
+FOLLOW(decl_list) = { EOF }
+FOLLOW(decl_list_tail) = { EOF }
+FOLLOW(decl) = { int, float, bool, void, EOF }
+FOLLOW(decl_tail) = { int, float, bool, void, EOF }
+FOLLOW(type_spec) = { IDENT }
+FOLLOW(var_type) = { IDENT }
 FOLLOW(local_decls) = { "{", IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "if", "while", "return", ";", "}"}
 FOLLOW(local_decls_tail) = { "{", IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "if", "while", "return", ";", "}"}
 FOLLOW(stmt_list) = { "}" }

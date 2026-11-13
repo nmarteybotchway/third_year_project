@@ -4,6 +4,10 @@
   {
    "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
    "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/clock.sv",
+   "Type" : "verilog"
   }
  ],
  "IncludePath" : [

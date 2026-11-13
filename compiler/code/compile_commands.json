@@ -1,0 +1,24 @@
+[
+  {
+    "directory": "/home/neil/Projects/third_year_project/compiler/code",
+    "file": "/home/neil/Projects/third_year_project/compiler/code/mccomp.cpp",
+    "arguments": [
+      "/home/neil/opt/llvm-23.1.0/bin/clang++",
+      "-std=c++17",
+      "-g",
+      "-O3",
+      "-I/home/neil/opt/llvm-23.1.0/include",
+      "-D_GNU_SOURCE",
+      "-D_GLIBCXX_USE_CXX11_ABI=1",
+      "-D__STDC_CONSTANT_MACROS",
+      "-D__STDC_FORMAT_MACROS",
+      "-D__STDC_LIMIT_MACROS",
+      "-Wno-unused-function",
+      "-Wno-unknown-warning-option",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "-c",
+      "mccomp.cpp"
+    ]
+  }
+]
