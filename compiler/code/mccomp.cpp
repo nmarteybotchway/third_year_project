@@ -1995,7 +1995,7 @@ Value *ExprAST::codegen() {
 }
 
 Value *BlockAST::codegen() {
-  LocalScopes.emplace_back(); 
+  LocalScopes.push_back({}); 
 
   Value *lastValue = nullptr; 
 
