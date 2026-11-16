@@ -1926,6 +1926,30 @@ static bool currentBlockHasTerminator() {
   return block && !block->empty() && block->back().isTerminator();
 }
 
+static Value *codegenCondition(Value *value) {
+  if (!value)
+    CodegenError("failed to generate condition");
+
+  if (value->getType()->isIntegerTy(1))
+    return value;
+
+  if (value->getType()->isIntegerTy(32)) {
+    return Builder.CreateICmpNE(
+        value,
+        ConstantInt::get(Type::getInt32Ty(TheContext), 0),
+        "condition");
+  }
+
+  if (value->getType()->isFloatTy()) {
+    return Builder.CreateFCmpUNE(
+        value,
+        ConstantFP::get(Type::getFloatTy(TheContext), 0.0),
+        "condition");
+  }
+
+  CodegenError("condition must be bool, int, or float");
+}
+
 // AST codegen methods. 
 
 Value *IntASTnode::codegen() {
@@ -2070,7 +2094,31 @@ Value *IfExprAST::codegen() {
 }
 
 Value *WhileExprAST::codegen() {
+  BasicBlock *currentBlock = Builder.GetInsertBlock();
+  if (!currentBlock)
+    CodegenError("while statement outside a function");
 
+  Function *function = currentBlock->getParent();
+  BasicBlock *conditionBlock =
+      BasicBlock::Create(TheContext, "while.cond", function);
+  BasicBlock *bodyBlock =
+      BasicBlock::Create(TheContext, "while.body", function);
+  BasicBlock *exitBlock =
+      BasicBlock::Create(TheContext, "while.exit", function);
+
+  Builder.CreateBr(conditionBlock);
+
+  Builder.SetInsertPoint(conditionBlock);
+  Value *condition = codegenCondition(Cond->codegen());
+  Builder.CreateCondBr(condition, bodyBlock, exitBlock);
+
+  Builder.SetInsertPoint(bodyBlock);
+  Body->codegen();
+  if (!currentBlockHasTerminator())
+    Builder.CreateBr(conditionBlock);
+
+  Builder.SetInsertPoint(exitBlock);
+  return nullptr;
 }
 
 Value *ReturnAST::codegen() {
