@@ -1366,6 +1366,11 @@ static std::vector<std::unique_ptr<ASTnode>> ParseArgList() {
     args.push_back(ParseExper());
   }
 
+  if (CurTok.type != RPAR) {
+    LogError(CurTok, "expected ',' or ')' after function argument"); 
+    return args; 
+  }
+
   return args;
 }
 
@@ -1576,20 +1581,17 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
   if (CurTok.type == NOT || CurTok.type == MINUS ||
       CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
       CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT || CurTok.type == SC ||
-      CurTok.type == LBRA || CurTok.type == WHILE || CurTok.type == IF ||
-      CurTok.type == ELSE || CurTok.type == RETURN) { // FIRST(stmt)
+      CurTok.type == LBRA || CurTok.type == WHILE || CurTok.type == IF || 
+      CurTok.type == RETURN) { // FIRST(stmt)
     // expand by stmt_list ::= stmt stmt_list_prime
     auto stmt = ParseStmt();
     if (stmt) {
       stmt_list.push_back(std::move(stmt));
     }
     auto stmt_prime = ParseStmtListPrime();
-    for (unsigned i = 0; i < stmt_prime.size(); i++) {
-      stmt_list.push_back(std::move(stmt_prime.at(i)));
-    }
-
+    for (auto &next_stmt : stmt_prime)
+      stmt_list.push_back(std::move(next_stmt));
   } else if (CurTok.type == RBRA) { // FOLLOW(stmt_list_prime)
-    // expand by stmt_list_prime ::= ε
     // do nothing
   } else {
     LogError(CurTok, "expected a statement or '}' in statement list");
@@ -1611,22 +1613,20 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
       local_decls_prime.push_back(std::move(local_decl));
     }
     auto prime = ParseLocalDeclsPrime();
-    for (unsigned i = 0; i < prime.size(); i++) {
-      local_decls_prime.push_back(std::move(prime.at(i)));
-    }
+    for (auto &decl : prime)
+      local_decls_prime.push_back(std::move(decl));
+
   } else if (CurTok.type == MINUS || CurTok.type == NOT ||
              CurTok.type == LPAR || CurTok.type == IDENT ||
              CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT ||
              CurTok.type == BOOL_LIT || CurTok.type == SC ||
              CurTok.type == LBRA || CurTok.type == IF || CurTok.type == WHILE ||
-             CurTok.type == RETURN) { // FOLLOW(local_decls_prime)
-    // expand by local_decls_prime ::=  ε
+             CurTok.type == RETURN || CurTok.type == RBRA) {
     // do nothing;
   } else {
     LogError(
         CurTok,
-        "expected '-', '!', '(', IDENT, INT_LIT, FLOAT_LIT, \
-      BOOL_LIT, ';', '{', 'if', 'while', 'return' after local variable declaration\n");
+        "expected local declaration, statement, or '}'\n");
   }
 
   return local_decls_prime;
@@ -1674,13 +1674,12 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
       CurTok.type == BOOL_TOK) { // FIRST(local_decl)
 
     auto local_decl = ParseLocalDecl();
-    if (local_decl) {
+    if (local_decl) 
       local_decls.push_back(std::move(local_decl));
-    }
+
     auto local_decls_prime = ParseLocalDeclsPrime();
-    for (unsigned i = 0; i < local_decls_prime.size(); i++) {
-      local_decls.push_back(std::move(local_decls_prime.at(i)));
-    }
+    for (auto &decl : local_decls_prime)
+      local_decls.push_back(std::move(decl));
 
   } else if (CurTok.type == MINUS || CurTok.type == NOT ||
              CurTok.type == LPAR || CurTok.type == IDENT ||
@@ -1688,13 +1687,12 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
              CurTok.type == FLOAT_LIT || CurTok.type == BOOL_LIT ||
              CurTok.type == COMMA || CurTok.type == LBRA || CurTok.type == IF ||
              CurTok.type == WHILE || CurTok.type == SC ||
-             CurTok.type == RBRA) { // FOLLOW(local_decls)
+             CurTok.type == RBRA) { 
                                      // do nothing
   } else {
     LogError(
         CurTok,
-        "expected '-', '!', '(', IDENT, INT_LIT, FLOAT_LIT, \
-        BOOL_LIT, ';', '{', 'if', 'while', 'return'");
+        "expected local declaration, statement, or '}'");
   }
 
   return local_decls;
@@ -1798,42 +1796,44 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 
       PrevTok = CurTok; // to keep track of the type token
       getNextToken();   // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
+      
+      if (CurTok.type != IDENT) 
+          return LogErrorP(CurTok, "expected identifier in extern declaration");
 
-      if (CurTok.type == IDENT) {
-        IdName = CurTok.getIdentifierStr(); // save the identifier name
-        auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
-        getNextToken(); // eat the IDENT
+      IdName = CurTok.getIdentifierStr(); // save the identifier name
+      auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
+      getNextToken(); // eat the IDENT
+      
+      if (CurTok.type != LPAR) 
+          return LogErrorP(CurTok, "expected '(' in extern function declaration");
+      getNextToken();
 
-        if (CurTok.type ==
-            LPAR) {       // found '(' - this is an extern function declaration.
-          getNextToken(); // eat (
+      auto params = ParseParams();
+      if (CurTok.type != RPAR) // syntax error
+        return LogErrorP(CurTok, "expected ')' in closing extern function declaration");
 
-          auto P =
-              ParseParams(); // parse the parameters, returns a vector of params
-          if (CurTok.type != RPAR) // syntax error
-            return LogErrorP(
-                CurTok, "expected ')' in closing extern function declaration");
+      getNextToken();
+      
+      if (CurTok.type != RPAR)
+        return LogErrorP(
+            CurTok, "expected ')' in extern function declaration");
 
-          getNextToken(); // eat )
+      getNextToken();
 
-          if (CurTok.type == SC) {
-            getNextToken(); // eat ";"
-            auto Proto = std::make_unique<FunctionPrototypeAST>(
-                IdName, PrevTok.lexeme, std::move(P));
-            return Proto;
-          } else
-            return LogErrorP(
-                CurTok,
-                "expected ;' in ending extern function declaration statement");
-        } else
-          return LogErrorP(CurTok,
-                           "expected (' in extern function declaration");
-      }
+      if (CurTok.type != SC)
+        return LogErrorP(
+            CurTok, "expected ';' after extern declaration");
 
-    } else
-      LogErrorP(CurTok, "expected 'void', 'int' or 'float' in extern function "
-                        "declaration\n"); // syntax error
-  }
+      getNextToken();
+
+      auto prototype = std::make_unique<FunctionPrototypeAST>(
+          IdName, PrevTok.lexeme, std::move(params));
+      return prototype;
+    }
+
+  } 
+
+  return LogErrorP(CurTok, "expected 'void', 'int', 'float', or 'bool' after 'extern'");
 
   return nullptr;
 }
