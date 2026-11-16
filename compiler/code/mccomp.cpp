@@ -546,6 +546,9 @@ class DeclAST : public ASTnode {
 
 public:
   virtual ~DeclAST() {}
+  virtual void declareCodegen() {}
+  virtual void generateGlobalCodegen() {}
+  virtual void generateFunctionCodegen() {}
 };
 
 /// VarDeclAST - Class for a variable declaration
@@ -578,6 +581,7 @@ public:
       : Var(std::move(var)), Type(type) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
+  void generateGlobalCodegen() override { codegen(); }
   std::string to_string() const override {
     return "GlobalDecl(" + Type + " " + getName() + ")";
   }
@@ -704,6 +708,7 @@ public:
   FunctionDeclAST(std::unique_ptr<FunctionPrototypeAST> Proto,
                   std::unique_ptr<ASTnode> Block)
       : Proto(std::move(Proto)), Block(std::move(Block)) {}
+  const FunctionPrototypeAST *getPrototype() const { return Proto.get(); }
   std::string to_string() const override {
     return "Function(" + Proto->to_string() + ", " + Block->to_string() +
            ")";
@@ -715,6 +720,8 @@ public:
            std::string(indent, ' ') + ")";
   }
 
+  void declareCodegen() override;
+  void generateFunctionCodegen() override { codegen(); }
   Value *codegen() override;
 };
 
@@ -768,6 +775,7 @@ class ReturnAST : public ASTnode {
 
 public:
   ReturnAST(std::unique_ptr<ASTnode> value) : Val(std::move(value)) {}
+  ASTnode *getValue() { return Val.get(); }
   std::string to_string() const override {
     return Val ? "Return(" + Val->to_string() + ")" : "Return()";
   }
@@ -812,7 +820,9 @@ public:
     }
     return result;
   }
-
+  std::vector<std::unique_ptr<ASTnode>> &getArgs() {
+    return ArgsList;
+  }
   Value *codegen() override;
 };
 
@@ -825,8 +835,8 @@ public:
   UnaryExprAST(char op, std::unique_ptr<ASTnode> operand)
     : Operation(op), Operand(std::move(operand)) {}
     char getOperation() const { return Operation; }
+    ASTnode *getOperand() { return Operand.get(); }
     const ASTnode *getOperand() const { return Operand.get(); }
-    ASTnode *getOperand() const { return Operand.get(); }
     std::string to_string() const override {
       return "Unary(" + std::string(1, Operation) + ", " +
              Operand->to_string() + ")";
@@ -901,6 +911,7 @@ public:
     return Proto.get();
   }
 
+  void declareCodegen() override;
   Value *codegen() override;
 };
 
@@ -1872,6 +1883,35 @@ static Type *getLLVMType(const std::string &type) {
   CodegenError("unknown MiniC type '" + type + "'");
 }
 
+static Function *declareFunction(const FunctionPrototypeAST &prototype) {
+  const std::string &name = prototype.getName();
+  std::vector<Type *> parameterTypes;
+
+  for (const auto &param : prototype.getParams())
+    parameterTypes.push_back(getLLVMType(param->getType()));
+
+  FunctionType *functionType =
+      FunctionType::get(getLLVMType(prototype.getType()),
+                        parameterTypes, false);
+
+  auto existing = NamedFunctions.find(name);
+  if (existing != NamedFunctions.end()) {
+    if (existing->second->getFunctionType() != functionType)
+      CodegenError("conflicting declarations for function '" + name + "'");
+
+    return existing->second;
+  }
+
+  Function *function = Function::Create(
+      functionType,
+      Function::ExternalLinkage,
+      name,
+      TheModule.get());
+
+  NamedFunctions[name] = function;
+  return function;
+}
+
 static AllocaInst *lookupLocal(const std::string &name) {
   for (auto scope = LocalScopes.rbegin(); scope != LocalScopes.rend(); ++scope) {
     auto it = scope->find(name); 
@@ -1879,6 +1919,11 @@ static AllocaInst *lookupLocal(const std::string &name) {
       return it->second;
   }
   return nullptr; 
+}
+
+static bool currentBlockHasTerminator() {
+  BasicBlock *block = Builder.GetInsertBlock();
+  return block && !block->empty() && block->back().isTerminator();
 }
 
 // AST codegen methods. 
@@ -1929,7 +1974,7 @@ Value *VarDeclAST::codegen() {
   
     auto &currentScope = LocalScopes.back(); 
 
-    if (currentScope.contains(getName())) 
+    if (currentScope.find(getName()) != currentScope.end())
       CodegenError("duplicate local variable '" + getName() + "'");
 
     AllocaInst *allocation = Builder.CreateAlloca(
@@ -1944,10 +1989,10 @@ Value *VarDeclAST::codegen() {
 }
 
 Value *GlobVarDeclAST::codegen() {
-  if (GlobalNamedValues.contains(getName())) 
-    CodegenError("duplicate global variable '" + getName() + "'"); 
+  if (GlobalNamedValues.find(getName()) != GlobalNamedValues.end())
+    CodegenError("duplicate global variable '" + getName() + "'");
 
-  Type *llvmType = getLLVMType(Type); 
+  llvm::Type *llvmType = getLLVMType(Type);
 
   auto *global = new GlobalVariable(
     *TheModule, 
@@ -1964,34 +2009,7 @@ Value *GlobVarDeclAST::codegen() {
 }
 
 Value *ExprAST::codegen() {
-  const FunctionPrototypeAST *prototype = getPrototype(); 
-  const std::string &name = prototype->getName(); 
-
-  if (NamedFunctions.contains(name))
-    CodegenError("duplicate function declaration '" + name + "'"); 
-
-  std::vector<Type *> parameterTypes; 
-
-  for (const auto &param : prototype->getParams()) {
-    parameterTypes.push_back(getLLVMType(param->getType())); 
-  }
-
-  Type *returnType = getLLVMType(prototype->getType()); 
-
-  FunctionType *functionType = 
-    FunctionType::get(returnType, parameterTypes, false); 
-  
-  Function *function = Function::Create(
-    functionType, 
-    Function::ExternalLinkage, 
-    name, 
-    TheModule.get()
-  ); 
-
-  NamedFunctions[name] = function; 
-
-  return function;
-
+  CodegenError("binary expression code generation is not implemented");
 }
 
 Value *BlockAST::codegen() {
@@ -2004,16 +2022,47 @@ Value *BlockAST::codegen() {
   }
 
   for (auto &statement : Stmts) {
-    if (Builder.GetInsertBlock()->getTerminator())
+    if (currentBlockHasTerminator())
       break;
     lastValue = statement->codegen();
   }
 
-
+  LocalScopes.pop_back();
+  return lastValue;
 }
 
 Value *FunctionDeclAST::codegen() {
+  Function *function = NamedFunctions.at(Proto->getName());
 
+  if (!function->empty())
+    CodegenError("duplicate function definition '" + Proto->getName() + "'");
+
+  BasicBlock *entry = BasicBlock::Create(TheContext, "entry", function);
+  Builder.SetInsertPoint(entry);
+
+  LocalScopes.emplace_back();
+
+  unsigned index = 0;
+  for (Argument &argument : function->args()) {
+    const auto &parameter = Proto->getParams().at(index++);
+    AllocaInst *allocation = Builder.CreateAlloca(
+        argument.getType(), nullptr, parameter->getName());
+    Builder.CreateStore(&argument, allocation);
+    LocalScopes.back()[parameter->getName()] = allocation;
+  }
+
+  Block->codegen();
+
+  if (!currentBlockHasTerminator()) {
+    if (function->getReturnType()->isVoidTy())
+      Builder.CreateRetVoid();
+    else
+      CodegenError("function '" + Proto->getName() +
+                   "' does not return a value");
+  }
+
+  LocalScopes.pop_back();
+  return function;
 }
 
 Value *IfExprAST::codegen() {
@@ -2052,7 +2101,41 @@ Value *ReturnAST::codegen() {
 }
 
 Value *ArgsAST::codegen() {
+  auto functionIt = NamedFunctions.find(Callee);
 
+  if (functionIt == NamedFunctions.end())
+    CodegenError("call to undeclared function '" + Callee + "'");
+
+  Function *function = functionIt->second;
+  FunctionType *functionType = function->getFunctionType();
+
+  if (functionType->getNumParams() != ArgsList.size()) {
+    CodegenError("incorrect number of arguments in call to '" + Callee + "'");
+  }
+
+  std::vector<Value *> arguments;
+
+  for (size_t i = 0; i < ArgsList.size(); ++i) {
+    Value *argument = ArgsList[i]->codegen();
+
+    if (!argument)
+      CodegenError("failed to generate function argument");
+
+    Type *expectedType = functionType->getParamType(i);
+
+    if (argument->getType() != expectedType) {
+      CodegenError("argument type does not match parameter in call to '" +
+                   Callee + "'");
+    }
+
+    arguments.push_back(argument);
+  }
+
+  if (functionType->getReturnType()->isVoidTy()) {
+    return Builder.CreateCall(function, arguments);
+  }
+
+  return Builder.CreateCall(function, arguments, "calltmp");
 }
 
 Value *UnaryExprAST::codegen() {
@@ -2068,10 +2151,10 @@ Value *UnaryExprAST::codegen() {
     if (value->getType()->isFloatTy())
       return Builder.CreateFNeg(value, "fnegtmp");
 
-    CodegenError("unary '-' requires an integer or a float")
+    CodegenError("unary '-' requires an integer or a float");
   }
 
-  if (getOperration() == '!') {
+  if (getOperation() == '!') {
     if (value->getType()->isIntegerTy(1)) {
       return Builder.CreateICmpEQ(
         value, 
@@ -2124,10 +2207,10 @@ Value *AssignmentAST::codegen() {
   if (!storage)
     CodegenError("assignment to undeclared variabled '" + name + "'");
 
-  Value value = getValue()->codegen(); 
+  Value *value = getValue()->codegen();
 
   if (!value) 
-    CodegenError("assignment to undeclared variable '" + "'"); 
+    CodegenError("failed to generate assignment value");
 
   if (value->getType() != targetType) 
     CodegenError("assignment type does not match variable '" + name + "'"); 
@@ -2142,12 +2225,32 @@ Value *EmptyStmtAST::codegen() {
   return nullptr;
 }
 
-Value *ExternDeclAST::codegen() {
+void FunctionDeclAST::declareCodegen() {
+  declareFunction(*getPrototype());
+}
 
+void ExternDeclAST::declareCodegen() {
+  declareFunction(*getPrototype());
+}
+
+Value *ExternDeclAST::codegen() {
+  return declareFunction(*getPrototype());
 }
 
 Value *ProgramAST::codegen() {
+  // Register every function signature before generating any function body.
+  for (auto &declaration : Decls)
+    declaration->declareCodegen();
 
+  // Globals must exist before function bodies can load or store them.
+  for (auto &declaration : Decls)
+    declaration->generateGlobalCodegen();
+
+  // Generate function bodies only after functions and globals are available.
+  for (auto &declaration : Decls)
+    declaration->generateFunctionCodegen();
+
+  return nullptr;
 }
 //===----------------------------------------------------------------------===//
 // AST Printer
@@ -2186,6 +2289,8 @@ int main(int argc, char **argv) {
   printf("********************* AST (begin) *******************************\n");
   printf("%s\n", program->to_tree_string().c_str());
   printf("********************* AST (end) *********************************\n");
+
+  program->codegen();
 
   printf(
       "********************* FINAL IR (begin) ****************************\n");
