@@ -1099,6 +1099,11 @@ static std::unique_ptr<ASTnode> ParseExper();
 static std::vector<std::unique_ptr<ASTnode>> ParseArgs();
 static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
 
+static bool isExpressionTerminator(int tokenType) {
+  return tokenType == RPAR || tokenType == SC || tokenType == COMMA ||
+         tokenType == RBRA || tokenType == EOF_TOK;
+}
+
 // primary_expr ::= "(" expr ")"
 //                | IDENT primary_tail
 //                | INT_LIT
@@ -1183,6 +1188,13 @@ static std::unique_ptr<ASTnode> ParseMultiplicativeExpr() {
         left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
     }
 
+    if (CurTok.type != PLUS && CurTok.type != MINUS &&
+          CurTok.type != LE && CurTok.type != LT && CurTok.type != GE &&
+          CurTok.type != GT && CurTok.type != EQ && CurTok.type != NE &&
+          CurTok.type != AND && CurTok.type != OR &&
+          !isExpressionTerminator(CurTok.type))
+        return LogError(CurTok, "expected an operator or expression terminator");
+
     return left;
 }
 
@@ -1203,6 +1215,12 @@ static std::unique_ptr<ASTnode> ParseAdditiveExpr() {
         auto right = ParseMultiplicativeExpr();
         left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
     }
+
+    if (CurTok.type != LE && CurTok.type != LT && CurTok.type != GE &&
+          CurTok.type != GT && CurTok.type != EQ && CurTok.type != NE &&
+          CurTok.type != AND && CurTok.type != OR &&
+          !isExpressionTerminator(CurTok.type))
+        return LogError(CurTok, "expected a relational operator or expression terminator");
 
     return left;
 }
@@ -1228,6 +1246,10 @@ static std::unique_ptr<ASTnode> ParseRelationalExpr() {
         left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
     }
 
+    if (CurTok.type != EQ && CurTok.type != NE && CurTok.type != AND &&
+          CurTok.type != OR && !isExpressionTerminator(CurTok.type))
+        return LogError(CurTok, "expected an equality operator or expression terminator");
+
     return left;
 }
 
@@ -1249,6 +1271,9 @@ static std::unique_ptr<ASTnode> ParseEqualityExpr() {
         left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
     }
 
+    if (CurTok.type != AND && CurTok.type != OR && !isExpressionTerminator(CurTok.type))
+      return LogError(CurTok, "expected '&&', '||', or expression terminator");
+
     return left;
 }
 
@@ -1268,6 +1293,9 @@ static std::unique_ptr<ASTnode> ParseAndExpr() {
         left = std::make_unique<ExprAST>(std::move(left), "&&", std::move(right));
     }
 
+    if (CurTok.type != OR && !isExpressionTerminator(CurTok.type))
+        return LogError(CurTok, "expected '||' or expression terminator");
+
     return left;
 }
 
@@ -1285,6 +1313,9 @@ static std::unique_ptr<ASTnode> ParseOrExpr() {
         auto right = ParseAndExpr();
         left = std::make_unique<ExprAST>(std::move(left), "||", std::move(right));
     }
+
+    if (!isExpressionTerminator(CurTok.type))
+        return LogError(CurTok, "expected an expression terminator");
 
     return left;
 }
@@ -1702,9 +1733,8 @@ static std::unique_ptr<ASTnode> ParseDecl() {
       CurTok.type == FLOAT_TOK || CurTok.type == BOOL_TOK) {
     getNextToken(); // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
 
-    IdName = CurTok.getIdentifierStr(); // save the identifier name
-
     if (CurTok.type == IDENT) {
+      IdName = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
       getNextToken(); // eat the IDENT
       if (CurTok.type ==
@@ -2033,7 +2063,132 @@ Value *GlobVarDeclAST::codegen() {
 }
 
 Value *ExprAST::codegen() {
-  CodegenError("binary expression code generation is not implemented");
+  Value *left = Left->codegen();
+  if (!left)
+    CodegenError("failed to generate left operand");
+
+  if (Op == "&&" || Op == "||") {
+    BasicBlock *leftBlock = Builder.GetInsertBlock();
+    if (!leftBlock)
+      CodegenError("logical expression outside a function");
+
+    Function *function = leftBlock->getParent();
+    BasicBlock *rightBlock =
+        BasicBlock::Create(TheContext, "logic.rhs", function);
+    BasicBlock *mergeBlock =
+        BasicBlock::Create(TheContext, "logic.end", function);
+    Value *leftCondition = codegenCondition(left);
+
+    if (Op == "&&")
+      Builder.CreateCondBr(leftCondition, rightBlock, mergeBlock);
+    else
+      Builder.CreateCondBr(leftCondition, mergeBlock, rightBlock);
+
+    Builder.SetInsertPoint(rightBlock);
+    Value *right = Right->codegen();
+    if (!right)
+      CodegenError("failed to generate right operand");
+    Value *rightCondition = codegenCondition(right);
+    BasicBlock *rightEnd = Builder.GetInsertBlock();
+    if (currentBlockHasTerminator())
+      CodegenError("logical operand cannot terminate a block");
+    Builder.CreateBr(mergeBlock);
+
+    Builder.SetInsertPoint(mergeBlock);
+    PHINode *result = Builder.CreatePHI(Type::getInt1Ty(TheContext), 2,
+                                        "logical");
+    if (Op == "&&") {
+      result->addIncoming(ConstantInt::getFalse(TheContext), leftBlock);
+      result->addIncoming(rightCondition, rightEnd);
+    } else {
+      result->addIncoming(ConstantInt::getTrue(TheContext), leftBlock);
+      result->addIncoming(rightCondition, rightEnd);
+    }
+    return result;
+  }
+
+  Value *right = Right->codegen();
+  if (!right)
+    CodegenError("failed to generate right operand");
+
+  const bool leftIsInt = left->getType()->isIntegerTy(32);
+  const bool rightIsInt = right->getType()->isIntegerTy(32);
+  const bool leftIsFloat = left->getType()->isFloatTy();
+  const bool rightIsFloat = right->getType()->isFloatTy();
+
+  if (Op == "==" || Op == "!=") {
+    if (left->getType()->isIntegerTy(1) &&
+        right->getType()->isIntegerTy(1)) {
+      return Builder.CreateICmp(
+          Op == "==" ? ICmpInst::ICMP_EQ : ICmpInst::ICMP_NE, left, right,
+          "eqtmp");
+    }
+  }
+
+  if ((leftIsInt || leftIsFloat) && (rightIsInt || rightIsFloat)) {
+    if (leftIsFloat && rightIsInt)
+      right = Builder.CreateSIToFP(right, Type::getFloatTy(TheContext),
+                                   "inttof");
+    else if (leftIsInt && rightIsFloat)
+      left = Builder.CreateSIToFP(left, Type::getFloatTy(TheContext), "inttof");
+  } else {
+    CodegenError("binary operands must be integers or floats");
+  }
+
+  const bool useFloat = left->getType()->isFloatTy();
+
+  if (Op == "+" || Op == "-" || Op == "*" || Op == "/" || Op == "%") {
+    if (Op == "%" && useFloat)
+      CodegenError("operator '%' requires integer operands");
+
+    if (useFloat) {
+      if (Op == "+")
+        return Builder.CreateFAdd(left, right, "faddtmp");
+      if (Op == "-")
+        return Builder.CreateFSub(left, right, "fsubtmp");
+      if (Op == "*")
+        return Builder.CreateFMul(left, right, "fmultmp");
+      return Builder.CreateFDiv(left, right, "fdivtmp");
+    }
+
+    if (Op == "+")
+      return Builder.CreateAdd(left, right, "addtmp");
+    if (Op == "-")
+      return Builder.CreateSub(left, right, "subtmp");
+    if (Op == "*")
+      return Builder.CreateMul(left, right, "multmp");
+    if (Op == "/")
+      return Builder.CreateSDiv(left, right, "divtmp");
+    return Builder.CreateSRem(left, right, "modtmp");
+  }
+
+  ICmpInst::Predicate intPredicate;
+  FCmpInst::Predicate floatPredicate;
+  if (Op == "==") {
+    intPredicate = ICmpInst::ICMP_EQ;
+    floatPredicate = FCmpInst::FCMP_OEQ;
+  } else if (Op == "!=") {
+    intPredicate = ICmpInst::ICMP_NE;
+    floatPredicate = FCmpInst::FCMP_UNE;
+  } else if (Op == "<") {
+    intPredicate = ICmpInst::ICMP_SLT;
+    floatPredicate = FCmpInst::FCMP_OLT;
+  } else if (Op == "<=") {
+    intPredicate = ICmpInst::ICMP_SLE;
+    floatPredicate = FCmpInst::FCMP_OLE;
+  } else if (Op == ">") {
+    intPredicate = ICmpInst::ICMP_SGT;
+    floatPredicate = FCmpInst::FCMP_OGT;
+  } else if (Op == ">=") {
+    intPredicate = ICmpInst::ICMP_SGE;
+    floatPredicate = FCmpInst::FCMP_OGE;
+  } else {
+    CodegenError("unknown binary operator '" + Op + "'");
+  }
+
+  if (useFloat)
+    return Builder.CreateFCmp(floatPredicate, left, right, "cmptmp");
+  return Builder.CreateICmp(intPredicate, left, right, "cmptmp");
 }
 
 Value *BlockAST::codegen() {
@@ -2090,7 +2245,39 @@ Value *FunctionDeclAST::codegen() {
 }
 
 Value *IfExprAST::codegen() {
+  BasicBlock *currentBlock = Builder.GetInsertBlock();
+  if (!currentBlock)
+    CodegenError("if statement outside a function");
 
+  Function *function = currentBlock->getParent();
+  BasicBlock *thenBlock = BasicBlock::Create(TheContext, "if.then", function);
+  BasicBlock *elseBlock = BasicBlock::Create(TheContext, "if.else", function);
+  BasicBlock *mergeBlock = BasicBlock::Create(TheContext, "if.end", function);
+
+  Builder.CreateCondBr(codegenCondition(Cond->codegen()), thenBlock, elseBlock);
+
+  Builder.SetInsertPoint(thenBlock);
+  Then->codegen();
+  bool thenTerminated = currentBlockHasTerminator();
+  if (!thenTerminated)
+    Builder.CreateBr(mergeBlock);
+
+  Builder.SetInsertPoint(elseBlock);
+  if (Else)
+    Else->codegen();
+  BasicBlock *elseEndBlock = Builder.GetInsertBlock();
+  bool elseTerminated = currentBlockHasTerminator();
+  if (!elseTerminated)
+    Builder.CreateBr(mergeBlock);
+
+  if (thenTerminated && elseTerminated) {
+    Builder.SetInsertPoint(mergeBlock);
+    Builder.CreateUnreachable();
+  } else {
+    Builder.SetInsertPoint(mergeBlock);
+  }
+
+  return nullptr;
 }
 
 Value *WhileExprAST::codegen() {
@@ -2315,8 +2502,10 @@ Value *ProgramAST::codegen() {
 int main(int argc, char **argv) {
   if (argc == 2) {
     pFile = fopen(argv[1], "r");
-    if (pFile == NULL)
+    if (pFile == NULL) {
       perror("Error opening file");
+      return 1;
+    }
   } else {
     std::cout << "Usage: ./code InputFile\n";
     return 1;
@@ -2333,7 +2522,7 @@ int main(int argc, char **argv) {
   TheModule = std::make_unique<Module>("mini-c", TheContext);
 
   auto program = parser();
-  fprintf(stderr, "Parsing Finished\n");
+  fprintf(stderr, "Parsing succeeded\n");
   printf("********************* AST (begin) *******************************\n");
   printf("%s\n", program->to_tree_string().c_str());
   printf("********************* AST (end) *********************************\n");
