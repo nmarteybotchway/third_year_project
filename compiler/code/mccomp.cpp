@@ -653,6 +653,8 @@ class BlockAST : public ASTnode {
   std::vector<std::unique_ptr<VarDeclAST>> LocalDecls; // vector of local decls
   std::vector<std::unique_ptr<ASTnode>> Stmts;         // vector of statements
 
+  Value *codegenContents();
+
 public:
   BlockAST(std::vector<std::unique_ptr<VarDeclAST>> localDecls,
            std::vector<std::unique_ptr<ASTnode>> stmts)
@@ -696,17 +698,18 @@ public:
     return result + "\n" + std::string(indent, ' ') + ")";
   }
 
-  Value *codegen() override; 
+  Value *codegen() override;
+  Value *codegenInCurrentScope();
 };
 
 /// FunctionDeclAST - This class represents a function definition itself.
 class FunctionDeclAST : public DeclAST {
   std::unique_ptr<FunctionPrototypeAST> Proto;
-  std::unique_ptr<ASTnode> Block;
+  std::unique_ptr<BlockAST> Block;
 
 public:
   FunctionDeclAST(std::unique_ptr<FunctionPrototypeAST> Proto,
-                  std::unique_ptr<ASTnode> Block)
+                  std::unique_ptr<BlockAST> Block)
       : Proto(std::move(Proto)), Block(std::move(Block)) {}
   const FunctionPrototypeAST *getPrototype() const { return Proto.get(); }
   std::string to_string() const override {
@@ -972,7 +975,7 @@ std::unique_ptr<ASTnode> LogError(const char *Str) {
 
 static std::unique_ptr<ASTnode> ParseDecl();
 static std::unique_ptr<ASTnode> ParseStmt();
-static std::unique_ptr<ASTnode> ParseBlock();
+static std::unique_ptr<BlockAST> ParseBlock();
 static std::unique_ptr<ASTnode> ParseExper();
 static std::unique_ptr<ParamAST> ParseParam();
 static std::unique_ptr<VarDeclAST> ParseLocalDecl();
@@ -1700,7 +1703,7 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
 
 // Parse a block.
 // block ::= "{" local_decls stmt_list "}"
-static std::unique_ptr<ASTnode> ParseBlock() {
+static std::unique_ptr<BlockAST> ParseBlock() {
   std::vector<std::unique_ptr<VarDeclAST>> local_decls; // vector of local decls
   std::vector<std::unique_ptr<ASTnode>> stmt_list;      // vector of statements
 
@@ -1814,12 +1817,6 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 
       getNextToken();
       
-      if (CurTok.type != RPAR)
-        return LogErrorP(
-            CurTok, "expected ')' in extern function declaration");
-
-      getNextToken();
-
       if (CurTok.type != SC)
         return LogErrorP(
             CurTok, "expected ';' after extern declaration");
@@ -1956,6 +1953,36 @@ static bool currentBlockHasTerminator() {
   return block && !block->empty() && block->back().isTerminator();
 }
 
+static int wideningRank(Type *t) {
+  if (t->isIntegerTy(1))  return 0;
+  if (t->isIntegerTy(32)) return 1;
+  if (t->isFloatTy())     return 2;
+  return -1;
+}
+
+static Value *widenTo(Value *value, Type *targetType, const std::string &context) {
+  Type *sourceType = value->getType();
+  if (sourceType == targetType)
+    return value;
+
+  int sourceRank = wideningRank(sourceType);
+  int targetRank = wideningRank(targetType);
+
+  bool unsupportedType = sourceRank < 0 || targetRank < 0;
+  bool isNarrowing     = sourceRank > targetRank;
+  if (unsupportedType || isNarrowing)
+    CodegenError("type error: cannot convert value in " + context +
+                 " (narrowing or invalid)");
+
+  const int BOOL_RANK = 0, INT_RANK = 1;
+
+  if (targetRank == INT_RANK)
+    return Builder.CreateZExt(value, targetType);     // bool -> int
+  if (sourceRank == BOOL_RANK)
+    return Builder.CreateUIToFP(value, targetType);   // bool -> float
+  return Builder.CreateSIToFP(value, targetType);     // int  -> float
+}
+
 static Value *codegenCondition(Value *value) {
   if (!value)
     CodegenError("failed to generate condition");
@@ -2020,6 +2047,9 @@ Value *VariableASTnode::codegen() {
       Name + ".value"
     );
   }
+
+  CodegenError(std::to_string(Tok.lineNo) + ":" + std::to_string(Tok.columnNo) +
+    ": scope error: use of undeclared variable '" + Name + "'");
 }
 
 Value *VarDeclAST::codegen() {
@@ -2111,31 +2141,20 @@ Value *ExprAST::codegen() {
   if (!right)
     CodegenError("failed to generate right operand");
 
-  const bool leftIsInt = left->getType()->isIntegerTy(32);
-  const bool rightIsInt = right->getType()->isIntegerTy(32);
-  const bool leftIsFloat = left->getType()->isFloatTy();
-  const bool rightIsFloat = right->getType()->isFloatTy();
+  int leftRank = wideningRank(left->getType());
+  int rightRank = wideningRank(right->getType());
+  if (leftRank < 0 || rightRank < 0)
+    CodegenError("binary operands must be bools, integers, or floats");
 
-  if (Op == "==" || Op == "!=") {
-    if (left->getType()->isIntegerTy(1) &&
-        right->getType()->isIntegerTy(1)) {
-      return Builder.CreateICmp(
-          Op == "==" ? ICmpInst::ICMP_EQ : ICmpInst::ICMP_NE, left, right,
-          "eqtmp");
-    }
-  }
+  int commonRank = std::max({leftRank, rightRank, 1});
+  Type *commonType = commonRank == 0
+                         ? getLLVMType("bool")
+                         : (commonRank == 1 ? getLLVMType("int")
+                                            : getLLVMType("float"));
+  left = widenTo(left, commonType, "binary expression");
+  right = widenTo(right, commonType, "binary expression");
 
-  if ((leftIsInt || leftIsFloat) && (rightIsInt || rightIsFloat)) {
-    if (leftIsFloat && rightIsInt)
-      right = Builder.CreateSIToFP(right, Type::getFloatTy(TheContext),
-                                   "inttof");
-    else if (leftIsInt && rightIsFloat)
-      left = Builder.CreateSIToFP(left, Type::getFloatTy(TheContext), "inttof");
-  } else {
-    CodegenError("binary operands must be integers or floats");
-  }
-
-  const bool useFloat = left->getType()->isFloatTy();
+  const bool useFloat = commonRank == 2;
 
   if (Op == "+" || Op == "-" || Op == "*" || Op == "/" || Op == "%") {
     if (Op == "%" && useFloat)
@@ -2191,9 +2210,7 @@ Value *ExprAST::codegen() {
   return Builder.CreateICmp(intPredicate, left, right, "cmptmp");
 }
 
-Value *BlockAST::codegen() {
-  LocalScopes.push_back({}); 
-
+Value *BlockAST::codegenContents() {
   Value *lastValue = nullptr; 
 
   for (auto &declaration : LocalDecls) {
@@ -2206,8 +2223,18 @@ Value *BlockAST::codegen() {
     lastValue = statement->codegen();
   }
 
+  return lastValue;
+}
+
+Value *BlockAST::codegen() {
+  LocalScopes.push_back({});
+  Value *lastValue = codegenContents();
   LocalScopes.pop_back();
   return lastValue;
+}
+
+Value *BlockAST::codegenInCurrentScope() {
+  return codegenContents();
 }
 
 Value *FunctionDeclAST::codegen() {
@@ -2224,13 +2251,18 @@ Value *FunctionDeclAST::codegen() {
   unsigned index = 0;
   for (Argument &argument : function->args()) {
     const auto &parameter = Proto->getParams().at(index++);
+    if (LocalScopes.back().find(parameter->getName()) !=
+        LocalScopes.back().end())
+      CodegenError("duplicate parameter '" + parameter->getName() +
+                   "' in function '" + Proto->getName() + "'");
+
     AllocaInst *allocation = Builder.CreateAlloca(
         argument.getType(), nullptr, parameter->getName());
     Builder.CreateStore(&argument, allocation);
     LocalScopes.back()[parameter->getName()] = allocation;
   }
 
-  Block->codegen();
+  Block->codegenInCurrentScope();
 
   if (!currentBlockHasTerminator()) {
     if (function->getReturnType()->isVoidTy())
@@ -2329,8 +2361,8 @@ Value *ReturnAST::codegen() {
   
   Value *value = getValue()->codegen(); 
 
-  if (value->getType() != returnType)
-    CodegenError("return type does not match function return type");
+  value = widenTo(value, returnType,
+                  "return from function '" + function->getName().str() + "'");
 
   return Builder.CreateRet(value);
 }
@@ -2358,12 +2390,8 @@ Value *ArgsAST::codegen() {
 
     Type *expectedType = functionType->getParamType(i);
 
-    if (argument->getType() != expectedType) {
-      CodegenError("argument type does not match parameter in call to '" +
-                   Callee + "'");
-    }
-
-    arguments.push_back(argument);
+    arguments.push_back(
+        widenTo(argument, expectedType, "argument to '" + Callee + "'"));
   }
 
   if (functionType->getReturnType()->isVoidTy()) {
@@ -2380,8 +2408,10 @@ Value *UnaryExprAST::codegen() {
     CodegenError("failed to generate the unary operand");
 
   if (getOperation() == '-') {
-    if (value->getType()->isIntegerTy()) 
+    if (value->getType()->isIntegerTy()) {
+      value = widenTo(value, Type::getInt32Ty(TheContext), "unary '-'");
       return Builder.CreateNeg(value, "negtmp");
+    }
     
     if (value->getType()->isFloatTy())
       return Builder.CreateFNeg(value, "fnegtmp");
@@ -2447,8 +2477,7 @@ Value *AssignmentAST::codegen() {
   if (!value) 
     CodegenError("failed to generate assignment value");
 
-  if (value->getType() != targetType) 
-    CodegenError("assignment type does not match variable '" + name + "'"); 
+  value = widenTo(value, targetType, "assignment to '" + name + "'");
 
   Builder.CreateStore(value, storage); 
 
