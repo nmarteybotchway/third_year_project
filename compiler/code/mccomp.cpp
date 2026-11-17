@@ -1886,6 +1886,7 @@ static std::map<std::string, GlobalVariable*> GlobalNamedValues;
 
 // Local variables - one map per active scope
 static std::vector<std::map<std::string, AllocaInst*>> LocalScopes; 
+static BasicBlock *CurrentFunctionEntry = nullptr;
 
 // Useful codegen helper methods. 
 
@@ -2061,11 +2062,14 @@ Value *VarDeclAST::codegen() {
     if (currentScope.find(getName()) != currentScope.end())
       CodegenError("duplicate local variable '" + getName() + "'");
 
-    AllocaInst *allocation = Builder.CreateAlloca(
-      getLLVMType(Type), 
-      nullptr, 
-      getName()
-    ); 
+    if (!CurrentFunctionEntry)
+      CodegenError("local declaration outside a function body");
+
+    IRBuilder<> entryBuilder(CurrentFunctionEntry);
+    entryBuilder.SetInsertPoint(CurrentFunctionEntry,
+                                CurrentFunctionEntry->begin());
+    AllocaInst *allocation = entryBuilder.CreateAlloca(
+        getLLVMType(Type), nullptr, getName());
 
     currentScope[getName()] = allocation; 
 
@@ -2245,6 +2249,7 @@ Value *FunctionDeclAST::codegen() {
 
   BasicBlock *entry = BasicBlock::Create(TheContext, "entry", function);
   Builder.SetInsertPoint(entry);
+  CurrentFunctionEntry = entry;
 
   LocalScopes.emplace_back();
 
@@ -2273,6 +2278,7 @@ Value *FunctionDeclAST::codegen() {
   }
 
   LocalScopes.pop_back();
+  CurrentFunctionEntry = nullptr;
   return function;
 }
 
