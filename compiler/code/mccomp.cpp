@@ -2270,11 +2270,15 @@ Value *FunctionDeclAST::codegen() {
   Block->codegenInCurrentScope();
 
   if (!currentBlockHasTerminator()) {
-    if (function->getReturnType()->isVoidTy())
+    Type *returnType = function->getReturnType();
+    if (returnType->isVoidTy()) {
       Builder.CreateRetVoid();
-    else
-      CodegenError("function '" + Proto->getName() +
-                   "' does not return a value");
+    } else {
+      fprintf(stderr,
+              "warning: control may reach end of non-void function '%s'\n",
+              Proto->getName().c_str());
+      Builder.CreateRet(Constant::getNullValue(returnType));
+    }
   }
 
   LocalScopes.pop_back();
@@ -2334,7 +2338,13 @@ Value *WhileExprAST::codegen() {
   Builder.CreateBr(conditionBlock);
 
   Builder.SetInsertPoint(conditionBlock);
-  Value *condition = codegenCondition(Cond->codegen());
+  Value *conditionValue = Cond->codegen();
+  if (!conditionValue)
+    CodegenError("failed to generate while condition");
+  Value *condition = codegenCondition(conditionValue);
+  bool infinite = false;
+  if (auto *constant = dyn_cast<ConstantInt>(condition))
+    infinite = constant->isOne();
   Builder.CreateCondBr(condition, bodyBlock, exitBlock);
 
   Builder.SetInsertPoint(bodyBlock);
@@ -2343,6 +2353,8 @@ Value *WhileExprAST::codegen() {
     Builder.CreateBr(conditionBlock);
 
   Builder.SetInsertPoint(exitBlock);
+  if (infinite)
+    Builder.CreateUnreachable();
   return nullptr;
 }
 
@@ -2366,6 +2378,8 @@ Value *ReturnAST::codegen() {
     CodegenError("void function cannot return a value"); 
   
   Value *value = getValue()->codegen(); 
+  if (!value)
+    CodegenError("failed to generate return value");
 
   value = widenTo(value, returnType,
                   "return from function '" + function->getName().str() + "'");
@@ -2546,6 +2560,8 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  std::remove("output.ll");
+
   // initialize line number and column numbers to zero
   lineNo = 1;
   columnNo = 1;
@@ -2564,11 +2580,18 @@ int main(int argc, char **argv) {
 
   program->codegen();
 
+  auto Filename = "output.ll";
+  if (verifyModule(*TheModule, &errs())) {
+    std::remove(Filename);
+    fprintf(stderr, "LLVM module verification failed\n");
+    fclose(pFile);
+    return 2;
+  }
+
   printf(
       "********************* FINAL IR (begin) ****************************\n");
   // Print out all of the generated code into a file called output.ll
   // printf("%s\n", argv[1]);
-  auto Filename = "output.ll";
   std::error_code EC;
   raw_fd_ostream dest(Filename, EC, sys::fs::OF_None);
 
