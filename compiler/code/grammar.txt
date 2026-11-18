@@ -168,7 +168,7 @@ FIRST(extern_list_tail) = { "extern", epsilon }
 FIRST(extern) = { "extern" }
 FIRST(program) = { "extern", int, float, bool, void }
 FIRST(decl_list) = { int, float, bool, void }
-FIRST(decl_tail) = { ";", "(" }
+FIRST(decl_tail) = { "[", ";", "(" }
 FIRST(local_decls) = { int, float, bool, epsilon }
 FIRST(local_decls_tail) = { int, float, bool, epsilon }
 
@@ -183,6 +183,13 @@ FIRST(expr)
 = FIRST(unary_expr) 
 = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT}
 
+FIRST(dim_one) =
+FIRST(dim_two) =
+FIRST(dim_three) = 
+    { "[", epsilon}
+
+FIRST(index_two) = 
+FIRST(index_three) = { "[", epsilon }
 FIRST(assign_tail) = { "=", epsilon }
 FIRST(or_expr_tail) = { "||", epsilon }
 FIRST(and_expr_tail) = { "&&", epsilon }
@@ -192,7 +199,7 @@ FIRST(additive_expr_tail) = { "+", "-", epsilon }
 FIRST(multiplicative_expr_tail) = { "*", "/", "%", epsilon }
 
 FIRST(primary_expr) = { "(", IDENT, INT_LIT, FLOAT_LIT, BOOL_LIT }
-FIRST(primary_tail) = { "(", epsilon }
+FIRST(primary_tail) = { "(", "[", epsilon }
 FIRST(args) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, epsilon}
 FIRST(arg_list) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT }
 FIRST(arg_list_tail) = { ",", epsilon }
@@ -204,6 +211,17 @@ FIRST(expr_stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, ";"}
 FIRST(stmt_list) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";", epsilon }
 FIRST(stmt_list_tail) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{", "if", "while", "return", ";", epsilon }
 
+FOLLOW(dim_one) =
+    FOLLOW(dim_two) =
+    FOLLOW(dim_three) = { ";" }
+
+FOLLOW(index_two) = 
+    FOLLOW(index_three) = {
+        "*", "/", "%",
+        "+", "-",
+        "<=", "<", ">=", ">",
+        "==", "!=", "&&", "||", "=", ")", ";", ","
+    }
 FOLLOW(params) = { ")" }
 FOLLOW(param_list) = { ")" }
 FOLLOW(param_list_tail) = { ")" }
@@ -233,7 +251,7 @@ FOLLOW(return_tail) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT, "{",
 FOLLOW(else_stmt) = { IDENT, "-", "!", "(", INT_LIT, FLOAT_LIT, BOOL_LIT,
 "{", "if", "while", "return", ";", "}"}
 FOLLOW(assignment) = { ")", ";", "," }
-FOLLOW(assign_tail) = { ")", ";", "," }
+FOLLOW(assign_tail) = { ")", ";", ",", "]" }
 FOLLOW(or_expr) = { "=", ")", ";", "," }
 FOLLOW(or_expr_tail) = { "=", ")", ";", "," }
 FOLLOW(and_expr) = { "||", "=", ")", ";", "," }
