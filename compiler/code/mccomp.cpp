@@ -37,6 +37,14 @@ using namespace llvm;
 using namespace llvm::sys;
 
 FILE *pFile;
+static std::string InputFileName;
+
+enum class ErrKind { Lexical, Syntax, Scope, Type, Arity };
+
+struct SourceLocation {
+  int line = 0;
+  int column = 0;
+};
 
 //===----------------------------------------------------------------------===//
 // Lexer
@@ -156,6 +164,21 @@ const bool TOKEN::getBoolVal() const {
     exit(2);
   }
   return (lexeme == "true");
+}
+
+[[noreturn]] static void reportError(ErrKind kind, const SourceLocation &where,
+                                     const std::string &message) {
+  static const char *names[] = {"lexical error", "syntax error", "scope error",
+                                "type error", "arity error"};
+  fprintf(stderr, "%s:%d:%d: %s: %s\n", InputFileName.c_str(), where.line,
+          where.column, names[static_cast<int>(kind)], message.c_str());
+  std::remove("output.ll");
+  std::exit(2);
+}
+
+[[noreturn]] static void reportError(ErrKind kind, const TOKEN &where,
+                                     const std::string &message) {
+  reportError(kind, {where.lineNo, where.columnNo}, message);
 }
 
 static TOKEN returnTok(std::string lexVal, int tok_type) {
@@ -406,9 +429,8 @@ static TOKEN gettok() {
   LastChar = getc(pFile);
   columnNo++;
   TOKEN invalid = returnTok(s, INVALID);
-  fprintf(stderr, "%d:%d Error: invalid character '%s'\n", invalid.lineNo,
-          invalid.columnNo, s.c_str());
-  exit(2);
+  reportError(ErrKind::Lexical, invalid,
+              "invalid character '" + s + "'");
 }
 
 //===----------------------------------------------------------------------===//
@@ -438,6 +460,8 @@ static void putBackToken(TOKEN tok) { tok_buffer.push_front(tok); }
 class ASTnode {
 
 public:
+  SourceLocation Loc;
+  void setLoc(const TOKEN &tok) { Loc = {tok.lineNo, tok.columnNo}; }
   virtual ~ASTnode() {}
   virtual Value *codegen() { return nullptr; };
   virtual std::string to_string() const { return ""; };
@@ -952,21 +976,15 @@ public:
 
 /// LogError* - These are little helper function for error handling.
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
-  fprintf(stderr, "%d:%d Error: %s\n", tok.lineNo, tok.columnNo, Str);
-  exit(2);
-  return nullptr;
+  reportError(ErrKind::Syntax, tok, Str);
 }
 
 std::unique_ptr<FunctionPrototypeAST> LogErrorP(TOKEN tok, const char *Str) {
-  LogError(tok, Str);
-  exit(2);
-  return nullptr;
+  reportError(ErrKind::Syntax, tok, Str);
 }
 
 std::unique_ptr<ASTnode> LogError(const char *Str) {
-  fprintf(stderr, "Error: %s\n", Str);
-  exit(2);
-  return nullptr;
+  reportError(ErrKind::Syntax, CurTok, Str);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1035,9 +1053,8 @@ static std::unique_ptr<ParamAST> ParseParam() {
   getNextToken();                   // eat the type token
 
   if (CurTok.type != IDENT) {
-    fprintf(stderr, "%d:%d Error: expected identifier in parameter declaration\n",
-            CurTok.lineNo, CurTok.columnNo);
-    exit(2);
+    reportError(ErrKind::Syntax, CurTok,
+                "expected identifier in parameter declaration");
   }
 
   std::string Name = CurTok.getIdentifierStr();
@@ -1140,7 +1157,9 @@ static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
           if (CurTok.type != RPAR) 
             return LogError(CurTok, "expected ')' after function arguments"); 
           getNextToken(); 
-          return std::make_unique<ArgsAST>(name, std::move(args));
+          auto node = std::make_unique<ArgsAST>(name, std::move(args));
+          node->setLoc(identifierToken);
+          return node;
         }
 
         return std::make_unique<VariableASTnode>(identifierToken, name); 
@@ -1163,10 +1182,13 @@ static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
 //              | primary_expr
 static std::unique_ptr<ASTnode> ParseUnaryExpr() {
     if (CurTok.type == MINUS || CurTok.type == NOT) {
+        TOKEN opToken = CurTok;
         char op = CurTok.type == MINUS ? '-' : '!';
         getNextToken(); 
         auto operand = ParseUnaryExpr(); 
-        return std::make_unique<UnaryExprAST>(op, std::move(operand));
+        auto node = std::make_unique<UnaryExprAST>(op, std::move(operand));
+        node->setLoc(opToken);
+        return node;
     }
     return ParsePrimaryExpr();
 }
@@ -1184,11 +1206,14 @@ static std::unique_ptr<ASTnode> ParseMultiplicativeExpr() {
     auto left = ParseUnaryExpr();
 
     while (CurTok.type == ASTERIX || CurTok.type == DIV || CurTok.type == MOD) {
+        TOKEN opToken = CurTok;
         std::string op =
             CurTok.type == ASTERIX ? "*" : (CurTok.type == DIV ? "/" : "%");
         getNextToken();
         auto right = ParseUnaryExpr();
-        left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        auto node = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        node->setLoc(opToken);
+        left = std::move(node);
     }
 
     if (CurTok.type != PLUS && CurTok.type != MINUS &&
@@ -1213,10 +1238,13 @@ static std::unique_ptr<ASTnode> ParseAdditiveExpr() {
     auto left = ParseMultiplicativeExpr();
 
     while (CurTok.type == PLUS || CurTok.type == MINUS) {
+        TOKEN opToken = CurTok;
         std::string op = CurTok.type == PLUS ? "+" : "-";
         getNextToken();
         auto right = ParseMultiplicativeExpr();
-        left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        auto node = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        node->setLoc(opToken);
+        left = std::move(node);
     }
 
     if (CurTok.type != LE && CurTok.type != LT && CurTok.type != GE &&
@@ -1243,10 +1271,13 @@ static std::unique_ptr<ASTnode> ParseRelationalExpr() {
 
     while (CurTok.type == LE || CurTok.type == LT ||
            CurTok.type == GE || CurTok.type == GT) {
+        TOKEN opToken = CurTok;
         std::string op = CurTok.lexeme;
         getNextToken();
         auto right = ParseAdditiveExpr();
-        left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        auto node = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        node->setLoc(opToken);
+        left = std::move(node);
     }
 
     if (CurTok.type != EQ && CurTok.type != NE && CurTok.type != AND &&
@@ -1268,10 +1299,13 @@ static std::unique_ptr<ASTnode> ParseEqualityExpr() {
     auto left = ParseRelationalExpr();
 
     while (CurTok.type == EQ || CurTok.type == NE) {
+        TOKEN opToken = CurTok;
         std::string op = CurTok.lexeme;
         getNextToken();
         auto right = ParseRelationalExpr();
-        left = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        auto node = std::make_unique<ExprAST>(std::move(left), op, std::move(right));
+        node->setLoc(opToken);
+        left = std::move(node);
     }
 
     if (CurTok.type != AND && CurTok.type != OR && !isExpressionTerminator(CurTok.type))
@@ -1291,9 +1325,13 @@ static std::unique_ptr<ASTnode> ParseAndExpr() {
     auto left = ParseEqualityExpr();
 
     while (CurTok.type == AND) {
+        TOKEN opToken = CurTok;
         getNextToken();
         auto right = ParseEqualityExpr();
-        left = std::make_unique<ExprAST>(std::move(left), "&&", std::move(right));
+        auto node =
+            std::make_unique<ExprAST>(std::move(left), "&&", std::move(right));
+        node->setLoc(opToken);
+        left = std::move(node);
     }
 
     if (CurTok.type != OR && !isExpressionTerminator(CurTok.type))
@@ -1312,9 +1350,13 @@ static std::unique_ptr<ASTnode> ParseOrExpr() {
     auto left = ParseAndExpr();
 
     while (CurTok.type == OR) {
+        TOKEN opToken = CurTok;
         getNextToken();
         auto right = ParseAndExpr();
-        left = std::make_unique<ExprAST>(std::move(left), "||", std::move(right));
+        auto node =
+            std::make_unique<ExprAST>(std::move(left), "||", std::move(right));
+        node->setLoc(opToken);
+        left = std::move(node);
     }
 
     if (!isExpressionTerminator(CurTok.type))
@@ -1337,8 +1379,10 @@ static std::unique_ptr<ASTnode> ParseAssignment() {
                 identifier, identifier.getIdentifierStr());
             getNextToken();
             auto value = ParseAssignment();
-            return std::make_unique<AssignmentAST>(
+            auto node = std::make_unique<AssignmentAST>(
                 std::move(target), std::move(value));
+            node->setLoc(identifier);
+            return node;
         }
 
         putBackToken(CurTok);
@@ -1434,6 +1478,7 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
 
 // if_stmt ::= "if" "(" expr ")" block else_stmt
 static std::unique_ptr<ASTnode> ParseIfStmt() {
+  TOKEN ifToken = CurTok;
   getNextToken(); // eat the if.
   if (CurTok.type == LPAR) {
     getNextToken(); // eat (
@@ -1454,8 +1499,10 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
       return nullptr;
     auto Else = ParseElseStmt();
 
-    return std::make_unique<IfExprAST>(std::move(Cond), std::move(Then),
-                                       std::move(Else));
+    auto node = std::make_unique<IfExprAST>(std::move(Cond), std::move(Then),
+                                            std::move(Else));
+    node->setLoc(ifToken);
+    return node;
 
   } else
     return LogError(CurTok, "expected (");
@@ -1466,11 +1513,14 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
 // return_stmt ::= "return" ";"
 //             |  "return" expr ";"
 static std::unique_ptr<ASTnode> ParseReturnStmt() {
+  TOKEN returnToken = CurTok;
   getNextToken(); // eat the return
   if (CurTok.type == SC) {
     getNextToken(); // eat the ;
     // return a null value
-    return std::make_unique<ReturnAST>(std::move(nullptr));
+    auto node = std::make_unique<ReturnAST>(std::move(nullptr));
+    node->setLoc(returnToken);
+    return node;
   } else if (CurTok.type == NOT || CurTok.type == MINUS ||
              CurTok.type == LPAR ||
              CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
@@ -1482,7 +1532,9 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
 
     if (CurTok.type == SC) {
       getNextToken(); // eat the ;
-      return std::make_unique<ReturnAST>(std::move(val));
+      auto node = std::make_unique<ReturnAST>(std::move(val));
+      node->setLoc(returnToken);
+      return node;
     } else
       return LogError(CurTok, "expected ';'");
   } else
@@ -1493,7 +1545,7 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
 
 // while_stmt ::= "while" "(" expr ")" stmt
 static std::unique_ptr<ASTnode> ParseWhileStmt() {
-
+  TOKEN whileToken = CurTok;
   getNextToken(); // eat the while.
   if (CurTok.type == LPAR) {
     getNextToken(); // eat (
@@ -1509,7 +1561,10 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
     if (!Body)
       return nullptr;
 
-    return std::make_unique<WhileExprAST>(std::move(Cond), std::move(Body));
+    auto node = std::make_unique<WhileExprAST>(std::move(Cond),
+                                               std::move(Body));
+    node->setLoc(whileToken);
+    return node;
   } else
     return LogError(CurTok, "expected (");
 }
@@ -1654,6 +1709,7 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
       Name = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, Name);
       local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type);
+      local_decl->setLoc(CurTok);
 
       getNextToken(); // eat 'IDENT'
       if (CurTok.type != SC) {
@@ -1735,16 +1791,19 @@ static std::unique_ptr<ASTnode> ParseDecl() {
     getNextToken(); // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
 
     if (CurTok.type == IDENT) {
+      TOKEN identifierToken = CurTok;
       IdName = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
       getNextToken(); // eat the IDENT
       if (CurTok.type ==
           SC) {         // found ';' then this is a global variable declaration.
         getNextToken(); // eat ;
-        if (PrevTok.type != VOID_TOK)
-          return std::make_unique<GlobVarDeclAST>(std::move(ident),
-                                                  PrevTok.lexeme);
-        else
+        if (PrevTok.type != VOID_TOK) {
+          auto node = std::make_unique<GlobVarDeclAST>(std::move(ident),
+                                                       PrevTok.lexeme);
+          node->setLoc(identifierToken);
+          return node;
+        } else
           return LogError(PrevTok,
                           "Cannot have variable declaration with type 'void'");
       } else if (CurTok.type ==
@@ -1772,8 +1831,10 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         // and return a std::unique_ptr<FunctionDeclAST>
         auto Proto = std::make_unique<FunctionPrototypeAST>(
             IdName, PrevTok.lexeme, std::move(P));
-        return std::make_unique<FunctionDeclAST>(std::move(Proto),
-                                                 std::move(B));
+        auto node = std::make_unique<FunctionDeclAST>(std::move(Proto),
+                                                      std::move(B));
+        node->setLoc(identifierToken);
+        return node;
       } else
         return LogError(CurTok, "expected ';' or '('");
     } else
@@ -1891,8 +1952,12 @@ static BasicBlock *CurrentFunctionEntry = nullptr;
 // Useful codegen helper methods. 
 
 [[noreturn]] static void CodegenError(const std::string &message) {
-  fprintf(stderr, "Code generation error: %s\n", message.c_str());
-  std::exit(2);
+  reportError(ErrKind::Type, SourceLocation{}, message);
+}
+
+[[noreturn]] static void CodegenError(ErrKind kind, SourceLocation location,
+                                      const std::string &message) {
+  reportError(kind, location, message);
 }
 
 static Type *getLLVMType(const std::string &type) {
@@ -1961,7 +2026,8 @@ static int wideningRank(Type *t) {
   return -1;
 }
 
-static Value *widenTo(Value *value, Type *targetType, const std::string &context) {
+static Value *widenTo(Value *value, Type *targetType,
+                      const std::string &context, SourceLocation location = {}) {
   Type *sourceType = value->getType();
   if (sourceType == targetType)
     return value;
@@ -1972,8 +2038,9 @@ static Value *widenTo(Value *value, Type *targetType, const std::string &context
   bool unsupportedType = sourceRank < 0 || targetRank < 0;
   bool isNarrowing     = sourceRank > targetRank;
   if (unsupportedType || isNarrowing)
-    CodegenError("type error: cannot convert value in " + context +
-                 " (narrowing or invalid)");
+    CodegenError(ErrKind::Type, location,
+                 "cannot convert value in " + context +
+                     " (narrowing or invalid)");
 
   const int BOOL_RANK = 0, INT_RANK = 1;
 
@@ -2049,8 +2116,8 @@ Value *VariableASTnode::codegen() {
     );
   }
 
-  CodegenError(std::to_string(Tok.lineNo) + ":" + std::to_string(Tok.columnNo) +
-    ": scope error: use of undeclared variable '" + Name + "'");
+  CodegenError(ErrKind::Scope, {Tok.lineNo, Tok.columnNo},
+               "use of undeclared variable '" + Name + "'");
 }
 
 Value *VarDeclAST::codegen() {
@@ -2060,7 +2127,9 @@ Value *VarDeclAST::codegen() {
     auto &currentScope = LocalScopes.back(); 
 
     if (currentScope.find(getName()) != currentScope.end())
-      CodegenError("duplicate local variable '" + getName() + "'");
+      CodegenError(ErrKind::Scope, Loc,
+                   "identifier '" + getName() +
+                       "' is already declared in this scope");
 
     if (!CurrentFunctionEntry)
       CodegenError("local declaration outside a function body");
@@ -2078,7 +2147,9 @@ Value *VarDeclAST::codegen() {
 
 Value *GlobVarDeclAST::codegen() {
   if (GlobalNamedValues.find(getName()) != GlobalNamedValues.end())
-    CodegenError("duplicate global variable '" + getName() + "'");
+    CodegenError(ErrKind::Scope, Loc,
+                 "identifier '" + getName() +
+                     "' is already declared in this scope");
 
   llvm::Type *llvmType = getLLVMType(Type);
 
@@ -2155,14 +2226,15 @@ Value *ExprAST::codegen() {
                          ? getLLVMType("bool")
                          : (commonRank == 1 ? getLLVMType("int")
                                             : getLLVMType("float"));
-  left = widenTo(left, commonType, "binary expression");
-  right = widenTo(right, commonType, "binary expression");
+  left = widenTo(left, commonType, "binary expression", Loc);
+  right = widenTo(right, commonType, "binary expression", Loc);
 
   const bool useFloat = commonRank == 2;
 
   if (Op == "+" || Op == "-" || Op == "*" || Op == "/" || Op == "%") {
     if (Op == "%" && useFloat)
-      CodegenError("operator '%' requires integer operands");
+      CodegenError(ErrKind::Type, Loc,
+                   "operator '%' requires integer operands");
 
     if (useFloat) {
       if (Op == "+")
@@ -2258,8 +2330,9 @@ Value *FunctionDeclAST::codegen() {
     const auto &parameter = Proto->getParams().at(index++);
     if (LocalScopes.back().find(parameter->getName()) !=
         LocalScopes.back().end())
-      CodegenError("duplicate parameter '" + parameter->getName() +
-                   "' in function '" + Proto->getName() + "'");
+      CodegenError(ErrKind::Scope, Loc,
+                   "identifier '" + parameter->getName() +
+                       "' is already declared in this scope");
 
     AllocaInst *allocation = Builder.CreateAlloca(
         argument.getType(), nullptr, parameter->getName());
@@ -2369,20 +2442,23 @@ Value *ReturnAST::codegen() {
 
   if (!getValue()) {
     if (!returnType->isVoidTy())
-      CodegenError("non-void function must return a value");
+      CodegenError(ErrKind::Type, Loc,
+                   "non-void function must return a value");
     
     return Builder.CreateRetVoid(); 
   }
 
   if (returnType->isVoidTy()) 
-    CodegenError("void function cannot return a value"); 
+    CodegenError(ErrKind::Type, Loc,
+                 "void function cannot return a value");
   
   Value *value = getValue()->codegen(); 
   if (!value)
-    CodegenError("failed to generate return value");
+    CodegenError(ErrKind::Type, Loc, "failed to generate return value");
 
   value = widenTo(value, returnType,
-                  "return from function '" + function->getName().str() + "'");
+                  "return from function '" + function->getName().str() + "'",
+                  Loc);
 
   return Builder.CreateRet(value);
 }
@@ -2391,13 +2467,17 @@ Value *ArgsAST::codegen() {
   auto functionIt = NamedFunctions.find(Callee);
 
   if (functionIt == NamedFunctions.end())
-    CodegenError("call to undeclared function '" + Callee + "'");
+    CodegenError(ErrKind::Scope, Loc,
+                 "use of undeclared function '" + Callee + "'");
 
   Function *function = functionIt->second;
   FunctionType *functionType = function->getFunctionType();
 
   if (functionType->getNumParams() != ArgsList.size()) {
-    CodegenError("incorrect number of arguments in call to '" + Callee + "'");
+    CodegenError(ErrKind::Arity, Loc,
+                 "'" + Callee + "' expects " +
+                     std::to_string(functionType->getNumParams()) +
+                     " arguments, got " + std::to_string(ArgsList.size()));
   }
 
   std::vector<Value *> arguments;
@@ -2406,12 +2486,12 @@ Value *ArgsAST::codegen() {
     Value *argument = ArgsList[i]->codegen();
 
     if (!argument)
-      CodegenError("failed to generate function argument");
+      CodegenError(ErrKind::Type, Loc, "failed to generate function argument");
 
     Type *expectedType = functionType->getParamType(i);
 
-    arguments.push_back(
-        widenTo(argument, expectedType, "argument to '" + Callee + "'"));
+    arguments.push_back(widenTo(argument, expectedType,
+                                "argument to '" + Callee + "'", Loc));
   }
 
   if (functionType->getReturnType()->isVoidTy()) {
@@ -2429,14 +2509,15 @@ Value *UnaryExprAST::codegen() {
 
   if (getOperation() == '-') {
     if (value->getType()->isIntegerTy()) {
-      value = widenTo(value, Type::getInt32Ty(TheContext), "unary '-'");
+      value = widenTo(value, Type::getInt32Ty(TheContext), "unary '-'", Loc);
       return Builder.CreateNeg(value, "negtmp");
     }
     
     if (value->getType()->isFloatTy())
       return Builder.CreateFNeg(value, "fnegtmp");
 
-    CodegenError("unary '-' requires an integer or a float");
+    CodegenError(ErrKind::Type, Loc,
+                 "unary '-' requires an integer or a float");
   }
 
   if (getOperation() == '!') {
@@ -2461,7 +2542,8 @@ Value *UnaryExprAST::codegen() {
         "nottmp");
     }
 
-    CodegenError("logical '!' requires a scalar value"); 
+    CodegenError(ErrKind::Type, Loc,
+                 "logical '!' requires a scalar value");
   }
 
   CodegenError("unknown unary operator");
@@ -2490,14 +2572,15 @@ Value *AssignmentAST::codegen() {
   }
 
   if (!storage)
-    CodegenError("assignment to undeclared variabled '" + name + "'");
+    CodegenError(ErrKind::Scope, Loc,
+                 "use of undeclared variable '" + name + "'");
 
   Value *value = getValue()->codegen();
 
   if (!value) 
-    CodegenError("failed to generate assignment value");
+    CodegenError(ErrKind::Type, Loc, "failed to generate assignment value");
 
-  value = widenTo(value, targetType, "assignment to '" + name + "'");
+  value = widenTo(value, targetType, "assignment to '" + name + "'", Loc);
 
   Builder.CreateStore(value, storage); 
 
@@ -2550,6 +2633,7 @@ Value *ProgramAST::codegen() {
 
 int main(int argc, char **argv) {
   if (argc == 2) {
+    InputFileName = argv[1];
     pFile = fopen(argv[1], "r");
     if (pFile == NULL) {
       perror("Error opening file");
@@ -2573,7 +2657,6 @@ int main(int argc, char **argv) {
   TheModule = std::make_unique<Module>("mini-c", TheContext);
 
   auto program = parser();
-  fprintf(stderr, "Parsing succeeded\n");
   printf("********************* AST (begin) *******************************\n");
   printf("%s\n", program->to_tree_string().c_str());
   printf("********************* AST (end) *********************************\n");
@@ -2588,6 +2671,7 @@ int main(int argc, char **argv) {
     return 2;
   }
 
+  fprintf(stderr, "Compilation succeeded\n");
   printf(
       "********************* FINAL IR (begin) ****************************\n");
   // Print out all of the generated code into a file called output.ll
