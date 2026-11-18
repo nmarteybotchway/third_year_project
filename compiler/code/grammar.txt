@@ -13,6 +13,9 @@ extern_list_tail ::= extern extern_list_tail
 
 extern ::= "extern" type_spec IDENT "(" params ")" ";"
 
+dim_one ::= "[" INT_LIT "]" dim_two | epsilon 
+dim_two ::= "[" INT_LIT "]" dim_three | epsilon 
+dim_three ::= "[" INT_LIT "]" | epsilon 
 
 decl_list ::= decl decl_list_tail
 
@@ -22,7 +25,7 @@ decl_list_tail ::= decl decl_list_tail
 decl ::= var_type IDENT decl_tail 
       | "void" IDENT "(" params ")" block 
 
-decl_tail ::= ";" 
+decl_tail ::= dim_one ";" 
             | "(" params ")" block 
 
 type_spec ::= "void"
@@ -51,7 +54,7 @@ local_decls ::= local_decl local_decls_tail
 local_decls_tail ::= local_decl local_decls_tail 
             | epsilon
 
-local_decl ::= var_type IDENT ";"
+local_decl ::= var_type IDENT dim_one ";"
 
 stmt_list ::= stmt stmt_list_tail 
       | epsilon 
