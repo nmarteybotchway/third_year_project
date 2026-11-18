@@ -460,6 +460,8 @@ static TOKEN getNextToken() {
 
 static void putBackToken(TOKEN tok) { tok_buffer.push_front(tok); }
 
+class VariableASTnode;
+
 /// ASTnode - Base class for all AST nodes.
 class ASTnode {
 
@@ -467,6 +469,7 @@ public:
   SourceLocation Loc;
   void setLoc(const TOKEN &tok) { Loc = {tok.lineNo, tok.columnNo}; }
   virtual ~ASTnode() {}
+  virtual VariableASTnode *asVariable() { return nullptr; }
   virtual Value *codegen() { return nullptr; };
   virtual std::string to_string() const { return ""; };
   virtual std::string to_tree_string(unsigned indent = 0) const {
@@ -544,6 +547,7 @@ public:
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
+  VariableASTnode *asVariable() override { return this; }
   std::string to_string() const override {
     return "Variable(" + Name + ")";
   }
@@ -1134,7 +1138,7 @@ static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
 
 static bool isExpressionTerminator(int tokenType) {
   return tokenType == RPAR || tokenType == SC || tokenType == COMMA ||
-         tokenType == RBRA || tokenType == EOF_TOK;
+         tokenType == RBRA || tokenType == ASSIGN || tokenType == EOF_TOK;
 }
 
 // primary_expr ::= "(" expr ")"
@@ -1378,31 +1382,28 @@ static std::unique_ptr<ASTnode> ParseOrExpr() {
     return left;
 }
 
-// assignment ::= IDENT "=" assignment
-//              | or_expr
-// If the lookahead is IDENT followed by "=", parse a right-associative
-// assignment. Otherwise parse an OR expression.
+// assignment ::= or_expr assign_tail
+// assign_tail ::= "=" assignment
+//               | epsilon
 static std::unique_ptr<ASTnode> ParseAssignment() {
-    if (CurTok.type == IDENT) {
-        TOKEN identifier = CurTok;
-        getNextToken();
+    auto left = ParseOrExpr();
 
-        if (CurTok.type == ASSIGN) {
-            auto target = std::make_unique<VariableASTnode>(
-                identifier, identifier.getIdentifierStr());
-            getNextToken();
-            auto value = ParseAssignment();
-            auto node = std::make_unique<AssignmentAST>(
-                std::move(target), std::move(value));
-            node->setLoc(identifier);
-            return node;
-        }
+    if (CurTok.type != ASSIGN)
+        return left;
 
-        putBackToken(CurTok);
-        CurTok = identifier;
-    }
+    auto target = left->asVariable();
+    if (target == nullptr)
+        return LogError(CurTok, "invalid assignment target");
 
-    return ParseOrExpr();
+    TOKEN assignToken = CurTok;
+    getNextToken();
+    auto value = ParseAssignment();
+    auto targetOwner = std::unique_ptr<VariableASTnode>(target);
+    left.release();
+    auto node =
+        std::make_unique<AssignmentAST>(std::move(targetOwner), std::move(value));
+    node->setLoc(assignToken);
+    return node;
 }
 
 // expr ::= assignment
