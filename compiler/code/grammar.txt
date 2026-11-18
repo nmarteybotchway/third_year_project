@@ -137,7 +137,11 @@ primary_expr ::= "(" expr ")"
                | BOOL_LIT
 
 primary_tail ::= "(" args ")"
+               | "[" expr "]" index_two
                | epsilon
+
+index_two ::= "[" expr "]" index_three | epsilon 
+index_three ::= "[" expr "]" | epsilon 
 
 args ::= arg_list
       | epsilon
