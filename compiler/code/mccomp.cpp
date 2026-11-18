@@ -170,8 +170,12 @@ const bool TOKEN::getBoolVal() const {
                                      const std::string &message) {
   static const char *names[] = {"lexical error", "syntax error", "scope error",
                                 "type error", "arity error"};
-  fprintf(stderr, "%s:%d:%d: %s: %s\n", InputFileName.c_str(), where.line,
-          where.column, names[static_cast<int>(kind)], message.c_str());
+  if (where.line == 0)
+    fprintf(stderr, "%s: %s: %s\n", InputFileName.c_str(),
+            names[static_cast<int>(kind)], message.c_str());
+  else
+    fprintf(stderr, "%s:%d:%d: %s: %s\n", InputFileName.c_str(), where.line,
+            where.column, names[static_cast<int>(kind)], message.c_str());
   std::remove("output.ll");
   std::exit(2);
 }
@@ -975,16 +979,25 @@ public:
 };
 
 /// LogError* - These are little helper function for error handling.
+static std::string foundText(const TOKEN &tok) {
+  if (tok.type == EOF_TOK)
+    return "end of file";
+  return std::string("'") + tok.lexeme + "'";
+}
+
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
-  reportError(ErrKind::Syntax, tok, Str);
+  reportError(ErrKind::Syntax, tok,
+              std::string(Str) + ", found " + foundText(tok));
 }
 
 std::unique_ptr<FunctionPrototypeAST> LogErrorP(TOKEN tok, const char *Str) {
-  reportError(ErrKind::Syntax, tok, Str);
+  reportError(ErrKind::Syntax, tok,
+              std::string(Str) + ", found " + foundText(tok));
 }
 
 std::unique_ptr<ASTnode> LogError(const char *Str) {
-  reportError(ErrKind::Syntax, CurTok, Str);
+  reportError(ErrKind::Syntax, CurTok,
+              std::string(Str) + ", found " + foundText(CurTok));
 }
 
 //===----------------------------------------------------------------------===//
@@ -1804,8 +1817,8 @@ static std::unique_ptr<ASTnode> ParseDecl() {
           node->setLoc(identifierToken);
           return node;
         } else
-          return LogError(PrevTok,
-                          "Cannot have variable declaration with type 'void'");
+          reportError(ErrKind::Type, PrevTok,
+                      "cannot declare variable with type 'void'");
       } else if (CurTok.type ==
                  LPAR) { // found '(' then this is a function declaration.
         getNextToken();  // eat (
@@ -1905,10 +1918,13 @@ static std::unique_ptr<ProgramAST> parser() {
   }
 
   while (CurTok.type == EXTERN) {
+    TOKEN externToken = CurTok;
     auto prototype = ParseExtern();
-    if (prototype)
-      program->addDeclaration(
-          std::make_unique<ExternDeclAST>(std::move(prototype)));
+    if (prototype) {
+      auto node = std::make_unique<ExternDeclAST>(std::move(prototype));
+      node->setLoc(externToken);
+      program->addDeclaration(std::move(node));
+    }
   }
 
   if (CurTok.type == EOF_TOK) {
@@ -1976,7 +1992,8 @@ static Type *getLLVMType(const std::string &type) {
   CodegenError("unknown MiniC type '" + type + "'");
 }
 
-static Function *declareFunction(const FunctionPrototypeAST &prototype) {
+static Function *declareFunction(const FunctionPrototypeAST &prototype,
+                                 SourceLocation location) {
   const std::string &name = prototype.getName();
   std::vector<Type *> parameterTypes;
 
@@ -1990,7 +2007,8 @@ static Function *declareFunction(const FunctionPrototypeAST &prototype) {
   auto existing = NamedFunctions.find(name);
   if (existing != NamedFunctions.end()) {
     if (existing->second->getFunctionType() != functionType)
-      CodegenError("conflicting declarations for function '" + name + "'");
+      CodegenError(ErrKind::Type, location,
+                   "conflicting declarations for function '" + name + "'");
 
     return existing->second;
   }
@@ -2027,7 +2045,7 @@ static int wideningRank(Type *t) {
 }
 
 static Value *widenTo(Value *value, Type *targetType,
-                      const std::string &context, SourceLocation location = {}) {
+                      const std::string &context, SourceLocation location) {
   Type *sourceType = value->getType();
   if (sourceType == targetType)
     return value;
@@ -2051,9 +2069,9 @@ static Value *widenTo(Value *value, Type *targetType,
   return Builder.CreateSIToFP(value, targetType);     // int  -> float
 }
 
-static Value *codegenCondition(Value *value) {
+static Value *codegenCondition(Value *value, SourceLocation location) {
   if (!value)
-    CodegenError("failed to generate condition");
+    CodegenError(ErrKind::Type, location, "failed to generate condition");
 
   if (value->getType()->isIntegerTy(1))
     return value;
@@ -2072,7 +2090,8 @@ static Value *codegenCondition(Value *value) {
         "condition");
   }
 
-  CodegenError("condition must be bool, int, or float");
+  CodegenError(ErrKind::Type, location,
+               "condition must be bool, int, or float");
 }
 
 // AST codegen methods. 
@@ -2182,7 +2201,7 @@ Value *ExprAST::codegen() {
         BasicBlock::Create(TheContext, "logic.rhs", function);
     BasicBlock *mergeBlock =
         BasicBlock::Create(TheContext, "logic.end", function);
-    Value *leftCondition = codegenCondition(left);
+    Value *leftCondition = codegenCondition(left, Loc);
 
     if (Op == "&&")
       Builder.CreateCondBr(leftCondition, rightBlock, mergeBlock);
@@ -2193,7 +2212,7 @@ Value *ExprAST::codegen() {
     Value *right = Right->codegen();
     if (!right)
       CodegenError("failed to generate right operand");
-    Value *rightCondition = codegenCondition(right);
+    Value *rightCondition = codegenCondition(right, Loc);
     BasicBlock *rightEnd = Builder.GetInsertBlock();
     if (currentBlockHasTerminator())
       CodegenError("logical operand cannot terminate a block");
@@ -2219,7 +2238,8 @@ Value *ExprAST::codegen() {
   int leftRank = wideningRank(left->getType());
   int rightRank = wideningRank(right->getType());
   if (leftRank < 0 || rightRank < 0)
-    CodegenError("binary operands must be bools, integers, or floats");
+    CodegenError(ErrKind::Type, Loc,
+                 "binary operands must be bools, integers, or floats");
 
   int commonRank = std::max({leftRank, rightRank, 1});
   Type *commonType = commonRank == 0
@@ -2317,7 +2337,8 @@ Value *FunctionDeclAST::codegen() {
   Function *function = NamedFunctions.at(Proto->getName());
 
   if (!function->empty())
-    CodegenError("duplicate function definition '" + Proto->getName() + "'");
+    CodegenError(ErrKind::Scope, Loc,
+                 "duplicate function definition '" + Proto->getName() + "'");
 
   BasicBlock *entry = BasicBlock::Create(TheContext, "entry", function);
   Builder.SetInsertPoint(entry);
@@ -2369,7 +2390,11 @@ Value *IfExprAST::codegen() {
   BasicBlock *elseBlock = BasicBlock::Create(TheContext, "if.else", function);
   BasicBlock *mergeBlock = BasicBlock::Create(TheContext, "if.end", function);
 
-  Builder.CreateCondBr(codegenCondition(Cond->codegen()), thenBlock, elseBlock);
+  Value *conditionValue = Cond->codegen();
+  if (!conditionValue)
+    CodegenError(ErrKind::Type, Loc, "failed to generate if condition");
+  Builder.CreateCondBr(codegenCondition(conditionValue, Loc), thenBlock,
+                       elseBlock);
 
   Builder.SetInsertPoint(thenBlock);
   Then->codegen();
@@ -2413,8 +2438,8 @@ Value *WhileExprAST::codegen() {
   Builder.SetInsertPoint(conditionBlock);
   Value *conditionValue = Cond->codegen();
   if (!conditionValue)
-    CodegenError("failed to generate while condition");
-  Value *condition = codegenCondition(conditionValue);
+    CodegenError(ErrKind::Type, Loc, "failed to generate while condition");
+  Value *condition = codegenCondition(conditionValue, Loc);
   bool infinite = false;
   if (auto *constant = dyn_cast<ConstantInt>(condition))
     infinite = constant->isOne();
@@ -2593,15 +2618,15 @@ Value *EmptyStmtAST::codegen() {
 }
 
 void FunctionDeclAST::declareCodegen() {
-  declareFunction(*getPrototype());
+  declareFunction(*getPrototype(), Loc);
 }
 
 void ExternDeclAST::declareCodegen() {
-  declareFunction(*getPrototype());
+  declareFunction(*getPrototype(), Loc);
 }
 
 Value *ExternDeclAST::codegen() {
-  return declareFunction(*getPrototype());
+  return declareFunction(*getPrototype(), Loc);
 }
 
 Value *ProgramAST::codegen() {
