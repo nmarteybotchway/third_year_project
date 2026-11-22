@@ -322,5 +322,10 @@ LL(k) form suitable for predictive recursive descent parsing. In particular,
 the grammar above contains left-recursive productions that should not be used
 directly as recursive descent procedures.
 
-The array extension in the Grand Finale requires extending this grammar to
-support 1D, 2D, and 3D array declarations and array element access.
+Arrays can have one to three dimensions, and each size must be written in
+the declaration. The semantic checker makes sure the array contains int or
+float elements and that its layout fits within the compiler’s size limits.
+An assignment to an array must refer to a single element, but a whole array
+or a subarray such as a row can be passed to a function. For array arguments,
+the element type, number of dimensions and inner sizes must match the
+parameter. The outermost size can differ.
