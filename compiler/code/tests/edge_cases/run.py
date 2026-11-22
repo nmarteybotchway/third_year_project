@@ -8,18 +8,20 @@ import tempfile
 
 
 CASES = (
-    ("dead_name", "scope error", "accepted invalid program"),
-    ("dead_type", "type error", "accepted invalid program"),
-    ("dead_after_if", "scope error", "accepted invalid program"),
-    ("forward_function", "scope error", "accepted invalid program"),
-    ("forward_global", "scope error", "accepted invalid program"),
+    ("dead_name", "scope error", None),
+    ("dead_type", "type error", None),
+    ("dead_after_if", "scope error", None),
+    ("dead_call_arity", "arity error", None),
+    ("dead_array_index", "array index must have type int", None),
+    ("forward_function", "scope error", None),
+    ("forward_global", "scope error", None),
     ("positive", 1, None),
     ("unknown_short_circuit", "scope error", None),
     ("positive_forward", 3, None),
     ("array_stride", "type error", None),
     ("array_decay", 9, None),
-    ("constant_if", 7, "control may reach end of non-void function"),
-    ("constant_loop", 7, "control may reach end of non-void function"),
+    ("constant_if", 7, None),
+    ("constant_loop", 7, None),
     ("dot", "lexical error: expected a digit after '.'", None),
     ("int_overflow_compare", "integer literal out of range", None),
     ("int_min", -2147483648, None),
@@ -29,16 +31,16 @@ CASES = (
     ("crlf", ":2:10: scope error:", ":3:10: scope error:"),
     ("nested_logic", 30, None),
     ("row_forwarding", 7, None),
-    ("function_global_conflict", "error:", "accepted invalid program"),
-    ("extern_global_conflict", "error:", "accepted invalid program"),
-    ("extern_duplicate_param", "error:", "accepted invalid program"),
+    ("function_global_conflict", "scope error", None),
+    ("extern_global_conflict", "scope error", None),
+    ("extern_duplicate_param", "scope error", None),
     ("definition_duplicate_param", "scope error", None),
     ("extern_conflict_type", "type error", None),
     ("extern_conflict_shape", "type error", None),
     ("extern_outer_shape", 0, None),
     ("zero_dimension", "error:", None),
     ("four_dimensions", "error:", None),
-    ("bool_array", "error:", "accepted invalid program"),
+    ("bool_array", "type error", None),
     ("partial_array_value", "type error", None),
     ("void_as_argument", "type error", None),
     ("array_overindex", "type error", None),
@@ -59,8 +61,11 @@ CASES = (
     ("block_comments", "error:", None),
     ("array_dimension_i32_overflow", "array dimension must be a positive int", None),
     ("array_dimension_u64_overflow", "array dimension must be a positive int", None),
-    ("array_element_count_overflow", "error:", "accepted invalid program"),
-    ("array_byte_size_overflow", "error:", "accepted invalid program"),
+    ("array_element_count_overflow", "array object is too large", None),
+    ("array_byte_size_overflow", "array object is too large", None),
+    ("array_local_layout_overflow", "array object is too large", None),
+    ("array_parameter_stride_overflow", "array parameter stride is too large", None),
+    ("array_parameter_large_outer_extent", 7, None),
     ("array_index_literal_overflow", "integer literal out of range", None),
     ("array_index_i32_boundary", 42, None),
 
@@ -93,7 +98,7 @@ CASES = (
     ("return_void_value", "type error", None),
     ("return_missing_value", "type error", None),
     ("void_as_condition", "type error", None),
-    ("dynamic_missing_return", "control may reach end", None),
+    ("dynamic_missing_return", 13, None),
     ("empty_prototype_arity", "arity error", None),
     ("zero_param_definition_arity", "arity error", None),
     ("widen_bool_float", 8, None),
@@ -113,8 +118,8 @@ CASES = (
     ("wrong_element_type", "type error", None),
     ("scalar_as_array", "type error", None),
     ("float_to_int_element", None, None),
-    ("bool_global_array", "error:", "accepted invalid program"),
-    ("bool_array_prototype", "error:", "accepted invalid program"),
+    ("bool_global_array", "type error", None),
+    ("bool_array_prototype", "type error", None),
     ("global_3d_strides", 17, None),
     ("float_local_zero_and_widen", 8, None),
     ("forward_cube_plane_row", 11, None),
@@ -157,6 +162,8 @@ def check_case(compiler, clang, source, expected, directory):
         return f"rejected valid program\n{compiled.stderr.strip()}"
     if compiled.returncode or not ir.is_file():
         raise RuntimeError(f"expected successful compilation\n{compiled.stderr}")
+    if source.stem == "positive" and "store " in ir.read_text():
+        raise RuntimeError("generated a store for the unreachable assignment")
     if source.stem == "ast_mixed_precedence":
         tree = """        Binary(||)
           Binary(==)
@@ -191,6 +198,8 @@ def check_cli(compiler, sources, directory):
     result = run([compiler, valid], directory)
     if result.returncode or not ir.is_file() or not ir.stat().st_size:
         raise RuntimeError(f"expected non-empty output.ll in working directory\n{result.stderr}")
+    if "Compilation succeeded" not in result.stderr:
+        raise RuntimeError("successful compilation did not report success")
     print("PASS  cli_output_in_working_directory")
 
     result = run([compiler, invalid], directory)
@@ -204,10 +213,10 @@ def check_cli(compiler, sources, directory):
     if result.returncode <= 0 or "Could not open file" not in result.stderr:
         raise RuntimeError(f"expected an output-open diagnostic\n{result.stderr}")
     if "Compilation succeeded" in result.stderr + result.stdout:
-        print("XFAIL cli_blocked_output: announces success before output-open failure")
-        return False
-    print("XPASS cli_blocked_output: remove the expected-failure marker")
-    return True
+        raise RuntimeError("announced success despite output-open failure")
+    if not (ir / "keep").is_file():
+        raise RuntimeError("output-open failure changed the blocking directory")
+    print("PASS  cli_blocked_output")
 
 
 def main():
@@ -245,7 +254,7 @@ def main():
 
     try:
         with tempfile.TemporaryDirectory(prefix="minic-edge-cli-") as temporary:
-            failed |= check_cli(compiler, sources, Path(temporary))
+            check_cli(compiler, sources, Path(temporary))
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print(f"FAIL  cli: {error}")
         failed = True

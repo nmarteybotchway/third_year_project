@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <queue>
+#include <set>
 #include <string.h>
 #include <string>
 #include <system_error>
@@ -454,6 +455,23 @@ static TOKEN getNextToken() {
 static void putBackToken(TOKEN tok) { tok_buffer.push_front(tok); }
 
 class VariableASTnode;
+class SemanticContext;
+
+enum class ScalarType { Void, Bool, Int, Float };
+
+using Dimensions = std::vector<uint64_t>;
+
+struct MiniCType {
+  ScalarType Scalar;
+  Dimensions Shape;
+
+  bool operator==(const MiniCType &other) const {
+    return Scalar == other.Scalar && Shape == other.Shape;
+  }
+  bool isArray() const { return !Shape.empty(); }
+  bool isNumeric() const { return !isArray() && Scalar != ScalarType::Void; }
+};
+
 
 /// ASTnode - Base class for all AST nodes.
 class ASTnode {
@@ -463,6 +481,7 @@ public:
   void setLoc(const TOKEN &tok) { Loc = {tok.lineNo, tok.columnNo}; }
   virtual ~ASTnode() {}
   virtual VariableASTnode *asVariable() { return nullptr; }
+  virtual MiniCType check(SemanticContext &context) = 0;
   virtual Value *codegen() { return nullptr; };
   virtual std::string to_string() const { return ""; };
   virtual std::string to_tree_string(unsigned indent = 0) const {
@@ -486,6 +505,8 @@ public:
     return std::string(indent, ' ') + "IntLiteral(" + Tok.lexeme + ")";
   }
 
+  // An integer literal has type int.
+  MiniCType check(SemanticContext &) override { return {ScalarType::Int, {}}; }
   Value *codegen() override; 
 };
 
@@ -504,6 +525,8 @@ public:
     return std::string(indent, ' ') + "BoolLiteral(" + Tok.lexeme + ")";
   }
 
+  // A boolean literal has type bool.
+  MiniCType check(SemanticContext &) override { return {ScalarType::Bool, {}}; }
   Value *codegen() override; 
 };
 
@@ -522,6 +545,8 @@ public:
     return std::string(indent, ' ') + "FloatLiteral(" + Tok.lexeme + ")";
   }
 
+  // A floating literal has type float.
+  MiniCType check(SemanticContext &) override { return {ScalarType::Float, {}}; }
   Value *codegen() override; 
 };
 
@@ -550,7 +575,8 @@ public:
     setLoc(tok);
   }
   Storage codegenAddress();
-  Value *codegenArrayArgument(Type *expectedElementType);
+  Value *codegenArrayArgument();
+  MiniCType checkAddress(SemanticContext &context);
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
@@ -575,11 +601,11 @@ public:
     return result + "\n" + padding + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
-using Dimensions = std::vector<uint64_t>;
-
+// Format array extents for declaration labels in the AST.
 static std::string formatDimensions(const Dimensions &dimensions) {
   std::string result;
   for (uint64_t size : dimensions)
@@ -592,11 +618,13 @@ class ParamAST {
   std::string Name;
   std::string Type;
   Dimensions Sizes;
+  SourceLocation Loc;
 
 public:
   ParamAST(const std::string &name, const std::string &type,
-           Dimensions sizes)
-      : Name(name), Type(type), Sizes(std::move(sizes)) {}
+           Dimensions sizes, SourceLocation location)
+      : Name(name), Type(type), Sizes(std::move(sizes)), Loc(location) {}
+  SourceLocation getLocation() const { return Loc; }
   const std::string &getName() const { return Name; }
   const Dimensions &getDimensions() const { return Sizes; }
   const std::string &getType() const { return Type; }
@@ -632,6 +660,7 @@ public:
            formatDimensions(Sizes) + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -653,6 +682,7 @@ public:
            formatDimensions(Sizes) + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -689,6 +719,7 @@ class ExprAST : public ASTnode {
   std::unique_ptr<ASTnode> Left;
   std::string Op;
   std::unique_ptr<ASTnode> Right;
+  ScalarType OperandType = ScalarType::Void;
 
 public:
   ExprAST(std::unique_ptr<ASTnode> left, std::string op,
@@ -708,6 +739,7 @@ public:
     return result;
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -761,8 +793,10 @@ public:
     return result + "\n" + std::string(indent, ' ') + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override;
   Value *codegenInCurrentScope();
+  void checkInCurrentScope(SemanticContext &context);
 };
 
 /// FunctionDeclAST - This class represents a function definition itself.
@@ -788,6 +822,7 @@ public:
 
   void declareCodegen() override;
   void generateFunctionCodegen() override { codegen(); }
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override;
 };
 
@@ -812,6 +847,7 @@ public:
     return result + "\n" + std::string(indent, ' ') + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override;
 };
 
@@ -832,6 +868,7 @@ public:
            std::string(indent, ' ') + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -853,6 +890,7 @@ public:
            std::string(indent, ' ') + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -889,6 +927,7 @@ public:
   std::vector<std::unique_ptr<ASTnode>> &getArgs() {
     return ArgsList;
   }
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override;
 };
 
@@ -912,6 +951,7 @@ public:
              std::string(1, Operation) + ")\n" +
              Operand->to_tree_string(indent + 2);
     }
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -947,6 +987,7 @@ public:
                AssignedValue->to_tree_string(indent + 2) + "\n" +
                std::string(indent, ' ') + ")";
       }
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override; 
 };
 
@@ -956,6 +997,8 @@ public:
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "EmptyStmt";
   }
+  // An empty statement has no value to type-check.
+  MiniCType check(SemanticContext &) override { return {ScalarType::Void, {}}; }
   Value *codegen() override;
 };
 
@@ -978,6 +1021,7 @@ public:
   }
 
   void declareCodegen() override;
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override;
 };
 
@@ -1010,26 +1054,31 @@ public:
     return result + "\n" + std::string(indent, ' ') + ")";
   }
 
+  MiniCType check(SemanticContext &context) override;
   Value *codegen() override;
 };
 
 /// LogError* - These are little helper function for error handling.
+// Format the current token for a syntax diagnostic.
 static std::string foundText(const TOKEN &tok) {
   if (tok.type == EOF_TOK)
     return "end of file";
   return std::string("'") + tok.lexeme + "'";
 }
 
+// Report a syntax error at the supplied token.
 std::unique_ptr<ASTnode> LogError(TOKEN tok, const char *Str) {
   reportError(ErrKind::Syntax, tok,
               std::string(Str) + ", found " + foundText(tok));
 }
 
+// Report a syntax error while parsing a function prototype.
 std::unique_ptr<FunctionPrototypeAST> LogErrorP(TOKEN tok, const char *Str) {
   reportError(ErrKind::Syntax, tok,
               std::string(Str) + ", found " + foundText(tok));
 }
 
+// Report a syntax error at the current token.
 std::unique_ptr<ASTnode> LogError(const char *Str) {
   reportError(ErrKind::Syntax, CurTok,
               std::string(Str) + ", found " + foundText(CurTok));
@@ -1048,6 +1097,7 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl();
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime();
 
 // element ::= FLOAT_LIT
+// Parse a float literal into an AST node.
 static std::unique_ptr<ASTnode> ParseFloatNumberExpr() {
   auto Result = std::make_unique<FloatASTnode>(CurTok, CurTok.getFloatVal());
   getNextToken(); // consume the number
@@ -1055,6 +1105,7 @@ static std::unique_ptr<ASTnode> ParseFloatNumberExpr() {
 }
 
 // element ::= INT_LIT
+// Parse a decimal integer literal and check its range.
 static std::unique_ptr<ASTnode> ParseIntNumberExpr() {
   uint64_t magnitude;
   if (StringRef(CurTok.lexeme).getAsInteger(10, magnitude) ||
@@ -1067,19 +1118,21 @@ static std::unique_ptr<ASTnode> ParseIntNumberExpr() {
 }
 
 // element ::= BOOL_LIT
+// Parse a true or false literal into an AST node.
 static std::unique_ptr<ASTnode> ParseBoolExpr() {
   auto Result = std::make_unique<BoolASTnode>(CurTok, CurTok.getBoolVal());
   getNextToken(); // consume the number
   return std::move(Result);
 }
 
-// param_list_prime ::= "," param param_list_prime
+// param_list_tail ::= "," param param_list_tail
 //                   |  ε
+// Parse the remaining parameters after the first one.
 static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
   std::vector<std::unique_ptr<ParamAST>> param_list;
 
   if (CurTok.type == COMMA) { // more parameters in list
-    getNextToken();           // eat ","
+    getNextToken();
 
     auto param = ParseParam();
     if (param) {
@@ -1089,8 +1142,8 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
         param_list.push_back(std::move(param_list_prime.at(i)));
       }
     }
-  } else if (CurTok.type == RPAR) { // FOLLOW(param_list_prime)
-    // expand by param_list_prime ::= ε
+  } else if (CurTok.type == RPAR) { // FOLLOW(param_list_tail)
+    // expand by param_list_tail ::= ε
     // do nothing
   } else {
     LogError(CurTok, "expected ',' or ')' in list of parameter declarations");
@@ -1124,22 +1177,26 @@ static Dimensions ParseDimensions() {
 }
 
 // param ::= var_type IDENT dim_one
+// Parse one parameter, including any fixed array dimensions.
 static std::unique_ptr<ParamAST> ParseParam() {
 
   std::string Type = CurTok.lexeme; // keep track of the type of the param
-  getNextToken();                   // eat the type token
+  getNextToken();
 
   if (CurTok.type != IDENT) {
     reportError(ErrKind::Syntax, CurTok,
                 "expected identifier in parameter declaration");
   }
 
-  std::string Name = CurTok.getIdentifierStr();
-  getNextToken(); // eat "IDENT"
-  return std::make_unique<ParamAST>(Name, Type, ParseDimensions());
+  TOKEN name = CurTok;
+  getNextToken();
+  return std::make_unique<ParamAST>(
+      name.getIdentifierStr(), Type, ParseDimensions(),
+      SourceLocation{name.lineNo, name.columnNo});
 }
 
-// param_list ::= param param_list_prime
+// param_list ::= param param_list_tail
+// Parse a non-empty parameter list.
 static std::vector<std::unique_ptr<ParamAST>> ParseParamList() {
   std::vector<std::unique_ptr<ParamAST>> param_list;
 
@@ -1157,6 +1214,7 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamList() {
 
 // params ::= param_list
 //         |  ε
+// Parse the parameter list, including the two zero-parameter forms.
 static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
   std::vector<std::unique_ptr<ParamAST>> param_list;
 
@@ -1174,7 +1232,7 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
   } else if (CurTok.type == VOID_TOK) { // FIRST("void")
     // void
     // check that the next token is a )
-    getNextToken(); // eat 'void'
+    getNextToken();
     if (CurTok.type != RPAR) {
       LogError(CurTok, "expected ')', after 'void' in \
        end of function declaration");
@@ -1196,6 +1254,7 @@ static std::unique_ptr<ASTnode> ParseExper();
 static std::vector<std::unique_ptr<ASTnode>> ParseArgs();
 static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
 
+// Identify tokens that hand control back to the enclosing parser.
 static bool isExpressionTerminator(int tokenType) {
   return tokenType == RPAR || tokenType == SC || tokenType == COMMA ||
          tokenType == RBRA || tokenType == RSQUARE || tokenType == ASSIGN ||
@@ -1207,6 +1266,7 @@ static bool isExpressionTerminator(int tokenType) {
 //                | INT_LIT
 //                | FLOAT_LIT
 //                | BOOL_LIT
+// Parse a literal, grouped expression, variable, array access, or call.
 static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
     if (CurTok.type == LPAR) {
         getNextToken(); 
@@ -1269,6 +1329,7 @@ static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
 // unary_expr ::= "-" unary_expr
 //              | "!" unary_expr
 //              | primary_expr
+// Parse a prefix operator and its operand, or a primary expression.
 static std::unique_ptr<ASTnode> ParseUnaryExpr() {
     if (CurTok.type == MINUS || CurTok.type == NOT) {
         TOKEN opToken = CurTok;
@@ -1470,6 +1531,7 @@ static std::unique_ptr<ASTnode> ParseOrExpr() {
 // assignment ::= or_expr assign_tail
 // assign_tail ::= "=" assignment
 //               | epsilon
+// Parse an assignment or an expression at higher precedence.
 static std::unique_ptr<ASTnode> ParseAssignment() {
     auto left = ParseOrExpr();
 
@@ -1482,6 +1544,7 @@ static std::unique_ptr<ASTnode> ParseAssignment() {
 
     TOKEN assignToken = CurTok;
     getNextToken();
+    // Recurse on the RHS so a = b = c groups as a = (b = c).
     auto value = ParseAssignment();
     auto targetOwner = std::unique_ptr<VariableASTnode>(target);
     left.release();
@@ -1492,10 +1555,12 @@ static std::unique_ptr<ASTnode> ParseAssignment() {
 }
 
 // expr ::= assignment
+// Parse an expression starting at the lowest precedence.
 static std::unique_ptr<ASTnode> ParseExper() {
   return ParseAssignment();
 }
 
+// Parse a possibly empty list of call arguments.
 static std::vector<std::unique_ptr<ASTnode>> ParseArgs() {
   if (CurTok.type == RPAR)
     return {};
@@ -1503,6 +1568,7 @@ static std::vector<std::unique_ptr<ASTnode>> ParseArgs() {
   return ParseArgList();
 }
 
+// Parse comma-separated expressions up to the closing parenthesis.
 static std::vector<std::unique_ptr<ASTnode>> ParseArgList() {
   std::vector<std::unique_ptr<ASTnode>> args;
   args.push_back(ParseExper());
@@ -1522,16 +1588,17 @@ static std::vector<std::unique_ptr<ASTnode>> ParseArgList() {
 
 // expr_stmt ::= expr ";"
 //            |  ";"
+// Parse an expression statement or a standalone semicolon.
 static std::unique_ptr<ASTnode> ParseExperStmt() {
 
   if (CurTok.type == SC) { // empty statement
-    getNextToken();        // eat ;
+    getNextToken();
     return std::make_unique<EmptyStmtAST>();
   } else {
     auto expr = ParseExper();
     if (expr) {
       if (CurTok.type == SC) {
-        getNextToken(); // eat ;
+        getNextToken();
         return expr;
       } else {
         LogError(CurTok, "expected ';' to end expression statement");
@@ -1544,11 +1611,12 @@ static std::unique_ptr<ASTnode> ParseExperStmt() {
 
 // else_stmt  ::= "else" block
 //             |  ε
+// Parse the optional else block.
 static std::unique_ptr<ASTnode> ParseElseStmt() {
 
   if (CurTok.type == ELSE) { // FIRST(else_stmt)
-    // expand by else_stmt  ::= "else" "{" stmt "}"
-    getNextToken(); // eat "else"
+    // else_stmt ::= "else" block
+    getNextToken();
 
     if (!(CurTok.type == LBRA)) {
       return LogError(
@@ -1576,18 +1644,19 @@ static std::unique_ptr<ASTnode> ParseElseStmt() {
 }
 
 // if_stmt ::= "if" "(" expr ")" block else_stmt
+// Parse an if condition and its braced branches.
 static std::unique_ptr<ASTnode> ParseIfStmt() {
   TOKEN ifToken = CurTok;
-  getNextToken(); // eat the if.
+  getNextToken();
   if (CurTok.type == LPAR) {
-    getNextToken(); // eat (
+    getNextToken();
     // condition.
     auto Cond = ParseExper();
     if (!Cond)
       return nullptr;
     if (CurTok.type != RPAR)
       return LogError(CurTok, "expected )");
-    getNextToken(); // eat )
+    getNextToken();
 
     if (!(CurTok.type == LBRA)) {
       return LogError(CurTok, "expected '{' to start then block of if statement");
@@ -1611,12 +1680,12 @@ static std::unique_ptr<ASTnode> ParseIfStmt() {
 
 // return_stmt ::= "return" ";"
 //             |  "return" expr ";"
+// Parse a return statement with or without a value.
 static std::unique_ptr<ASTnode> ParseReturnStmt() {
   TOKEN returnToken = CurTok;
-  getNextToken(); // eat the return
+  getNextToken();
   if (CurTok.type == SC) {
-    getNextToken(); // eat the ;
-    // return a null value
+    getNextToken();
     auto node = std::make_unique<ReturnAST>(std::move(nullptr));
     node->setLoc(returnToken);
     return node;
@@ -1630,7 +1699,7 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
       return nullptr;
 
     if (CurTok.type == SC) {
-      getNextToken(); // eat the ;
+      getNextToken();
       auto node = std::make_unique<ReturnAST>(std::move(val));
       node->setLoc(returnToken);
       return node;
@@ -1643,18 +1712,19 @@ static std::unique_ptr<ASTnode> ParseReturnStmt() {
 }
 
 // while_stmt ::= "while" "(" expr ")" stmt
+// Parse a while condition and its body statement.
 static std::unique_ptr<ASTnode> ParseWhileStmt() {
   TOKEN whileToken = CurTok;
-  getNextToken(); // eat the while.
+  getNextToken();
   if (CurTok.type == LPAR) {
-    getNextToken(); // eat (
+    getNextToken();
     // condition.
     auto Cond = ParseExper();
     if (!Cond)
       return nullptr;
     if (CurTok.type != RPAR)
       return LogError(CurTok, "expected )");
-    getNextToken(); // eat )
+    getNextToken();
 
     auto Body = ParseStmt();
     if (!Body)
@@ -1673,6 +1743,7 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
 //      |  if_stmt
 //      |  while_stmt
 //      |  return_stmt
+// Select a statement parser from the current token.
 static std::unique_ptr<ASTnode> ParseStmt() {
 
   if (CurTok.type == NOT || CurTok.type == MINUS ||
@@ -1703,10 +1774,6 @@ static std::unique_ptr<ASTnode> ParseStmt() {
       return return_stmt;
     }
   }
-  // else if(CurTok.type == RBRA) { // FOLLOW(stmt_list_prime)
-  //  expand by stmt_list_prime ::= ε
-  //  do nothing
-  //}
   else { // syntax error
     return LogError(
         CurTok, "expected expression, block, if, while, return, or ';'");
@@ -1714,7 +1781,8 @@ static std::unique_ptr<ASTnode> ParseStmt() {
   return nullptr;
 }
 
-// stmt_list ::= stmt stmt_list_prime
+// stmt_list ::= stmt stmt_list_tail | ε
+// Parse the statements in a block, which may be empty.
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtList() {
   std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
   if (CurTok.type == RBRA)
@@ -1731,8 +1799,9 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtList() {
   return stmt_list;
 }
 
-// stmt_list_prime ::= stmt stmt_list_prime
+// stmt_list_tail ::= stmt stmt_list_tail
 //                  |  ε
+// Parse the remaining statements up to the closing brace.
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
   std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
   if (CurTok.type == NOT || CurTok.type == MINUS ||
@@ -1740,7 +1809,7 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
       CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT || CurTok.type == SC ||
       CurTok.type == LBRA || CurTok.type == WHILE || CurTok.type == IF || 
       CurTok.type == RETURN) { // FIRST(stmt)
-    // expand by stmt_list ::= stmt stmt_list_prime
+    // Expand stmt_list_tail with another statement.
     auto stmt = ParseStmt();
     if (stmt) {
       stmt_list.push_back(std::move(stmt));
@@ -1748,17 +1817,17 @@ static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
     auto stmt_prime = ParseStmtListPrime();
     for (auto &next_stmt : stmt_prime)
       stmt_list.push_back(std::move(next_stmt));
-  } else if (CurTok.type == RBRA) { // FOLLOW(stmt_list_prime)
+  } else if (CurTok.type == RBRA) { // FOLLOW(stmt_list_tail)
     // do nothing
   } else {
     LogError(CurTok, "expected a statement or '}' in statement list");
   }
-  return stmt_list; // note stmt_list can be empty as we can have empty blocks,
-                    // etc.
+  return stmt_list;
 }
 
-// local_decls_prime ::= local_decl local_decls_prime
+// local_decls_tail ::= local_decl local_decls_tail
 //                    |  ε
+// Parse the remaining declarations at the start of a block.
 static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
   std::vector<std::unique_ptr<VarDeclAST>>
       local_decls_prime; // vector of local decls
@@ -1793,6 +1862,7 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
 // var_type ::= "int"
 //           |  "float"
 //           |  "bool"
+// Parse a local scalar or array declaration.
 static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
   TOKEN PrevTok;
   std::string Type;
@@ -1802,13 +1872,13 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
   if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
       CurTok.type == BOOL_TOK) { // FIRST(var_type)
     PrevTok = CurTok;
-    getNextToken(); // eat 'int' or 'float or 'bool'
+    getNextToken();
     if (CurTok.type == IDENT) {
       Type = PrevTok.lexeme;
       Name = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, Name);
       TOKEN identifierToken = CurTok;
-      getNextToken(); // eat 'IDENT'
+      getNextToken();
       local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type,
                                                 ParseDimensions());
       local_decl->setLoc(identifierToken);
@@ -1816,7 +1886,7 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
         LogError(CurTok, "Expected ';' to end local variable declaration");
         return nullptr;
       }
-      getNextToken(); // eat ';'
+      getNextToken();
     } else {
       LogError(CurTok, "expected identifier' in local variable declaration");
       return nullptr;
@@ -1825,7 +1895,8 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
   return local_decl;
 }
 
-// local_decls ::= local_decl local_decls_prime
+// local_decls ::= local_decl local_decls_tail | ε
+// Parse the optional local declaration list before the statements.
 static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
   std::vector<std::unique_ptr<VarDeclAST>> local_decls; // vector of local decls
 
@@ -1857,18 +1928,18 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
   return local_decls;
 }
 
-// Parse a block.
 // block ::= "{" local_decls stmt_list "}"
+// Parse a braced block with declarations followed by statements.
 static std::unique_ptr<BlockAST> ParseBlock() {
   std::vector<std::unique_ptr<VarDeclAST>> local_decls; // vector of local decls
   std::vector<std::unique_ptr<ASTnode>> stmt_list;      // vector of statements
 
-  getNextToken(); // eat '{'
+  getNextToken();
 
   local_decls = ParseLocalDecls();
   stmt_list = ParseStmtList();
   if (CurTok.type == RBRA)
-    getNextToken(); // eat '}'
+    getNextToken();
   else {            // syntax error
     LogError(CurTok, "expected '}' , close body of block");
     return nullptr;
@@ -1880,6 +1951,7 @@ static std::unique_ptr<BlockAST> ParseBlock() {
 
 // decl ::= var_decl
 //       |  fun_decl
+// Parse a global variable declaration or a function definition.
 static std::unique_ptr<ASTnode> ParseDecl() {
   std::string IdName;
   std::vector<std::unique_ptr<ParamAST>> param_list;
@@ -1888,13 +1960,13 @@ static std::unique_ptr<ASTnode> ParseDecl() {
 
   if (CurTok.type == VOID_TOK || CurTok.type == INT_TOK ||
       CurTok.type == FLOAT_TOK || CurTok.type == BOOL_TOK) {
-    getNextToken(); // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
+    getNextToken();
 
     if (CurTok.type == IDENT) {
       TOKEN identifierToken = CurTok;
       IdName = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
-      getNextToken(); // eat the IDENT
+      getNextToken();
       if (CurTok.type == SC || CurTok.type == LSQUARE) {
         auto sizes = ParseDimensions();
         if (CurTok.type != SC)
@@ -1910,15 +1982,15 @@ static std::unique_ptr<ASTnode> ParseDecl() {
                       "cannot declare variable with type 'void'");
       } else if (CurTok.type ==
                  LPAR) { // found '(' then this is a function declaration.
-        getNextToken();  // eat (
+        getNextToken();
 
         auto P =
             ParseParams(); // parse the parameters, returns a vector of params
-        // if (P.size() == 0) return nullptr;
+
         if (CurTok.type != RPAR) // syntax error
           return LogError(CurTok, "expected ')' in function declaration");
 
-        getNextToken();          // eat )
+        getNextToken();
         if (CurTok.type != LBRA) // syntax error
           return LogError(
               CurTok, "expected '{' in function declaration, function body");
@@ -1927,10 +1999,9 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         if (!B)
           return nullptr;
 
-        // now create a Function prototype
-        // create a Function body
-        // put these to together
-        // and return a std::unique_ptr<FunctionDeclAST>
+
+
+
         auto Proto = std::make_unique<FunctionPrototypeAST>(
             IdName, PrevTok.lexeme, std::move(P));
         auto node = std::make_unique<FunctionDeclAST>(std::move(Proto),
@@ -1950,25 +2021,26 @@ static std::unique_ptr<ASTnode> ParseDecl() {
 }
 
 // extern ::= "extern" type_spec IDENT "(" params ")" ";"
+// Parse a function prototype introduced by extern.
 static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
   std::string IdName;
   TOKEN PrevTok;
 
   if (CurTok.type == EXTERN) {
-    getNextToken(); // eat the EXTERN
+    getNextToken();
 
     if (CurTok.type == VOID_TOK || CurTok.type == INT_TOK ||
         CurTok.type == FLOAT_TOK || CurTok.type == BOOL_TOK) {
 
       PrevTok = CurTok; // to keep track of the type token
-      getNextToken();   // eat the VOID_TOK, INT_TOK, BOOL_TOK or FLOAT_TOK
+      getNextToken();
       
       if (CurTok.type != IDENT) 
           return LogErrorP(CurTok, "expected identifier in extern declaration");
 
       IdName = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
-      getNextToken(); // eat the IDENT
+      getNextToken();
       
       if (CurTok.type != LPAR) 
           return LogErrorP(CurTok, "expected '(' in extern function declaration");
@@ -1999,6 +2071,7 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
 }
 
 // program ::= extern_list decl_list
+// Parse a complete MiniC translation unit through end of file.
 static std::unique_ptr<ProgramAST> parser() {
   auto program = std::make_unique<ProgramAST>();
 
@@ -2037,6 +2110,361 @@ static std::unique_ptr<ProgramAST> parser() {
 }
 
 //===----------------------------------------------------------------------===//
+// Semantic analysis
+//===----------------------------------------------------------------------===//
+
+// Decode a type name from the parsed declaration.
+static ScalarType scalarType(StringRef name) {
+  if (name == "bool")
+    return ScalarType::Bool;
+  if (name == "int")
+    return ScalarType::Int;
+  if (name == "float")
+    return ScalarType::Float;
+  assert(name == "void");
+  return ScalarType::Void;
+}
+
+// Build a declared type and validate array elements and size.
+static MiniCType objectType(StringRef name, const Dimensions &shape,
+                            SourceLocation loc, bool arrayParameter = false) {
+  MiniCType type{scalarType(name), shape};
+  if (!type.isArray())
+    return type;
+  if (type.Scalar != ScalarType::Int && type.Scalar != ScalarType::Float)
+    reportError(ErrKind::Type, loc,
+                "array elements must have type int or float");
+
+  // The coursework targets x86-64, with signed 64-bit address offsets.
+  // LLVM's data layout also needs to represent the allocation size in bits.
+  constexpr uint64_t maxObjectBytes =
+      std::min(uint64_t{INT64_MAX}, uint64_t{UINT64_MAX} / 8);
+  uint64_t bytes = 4; // Both MiniC array element types occupy four bytes.
+  // An array parameter lowers to a pointer to its inner element.
+  for (size_t i = arrayParameter ? 1 : 0; i < shape.size(); ++i) {
+    if (bytes > maxObjectBytes / shape[i])
+      reportError(ErrKind::Type, loc, arrayParameter
+                                         ? "array parameter stride is too large"
+                                         : "array object is too large");
+    bytes *= shape[i];
+  }
+  return type;
+}
+
+// Require a valid implicit conversion to the destination type.
+static void requireWidening(MiniCType source, MiniCType target,
+                            const std::string &description,
+                            SourceLocation loc) {
+  // ScalarType is ordered so numeric conversions follow bool -> int -> float.
+  if (!source.isNumeric() || !target.isNumeric() ||
+      source.Scalar > target.Scalar)
+    reportError(ErrKind::Type, loc,
+                "cannot convert value in " + description +
+                    " (narrowing or invalid)");
+}
+
+// Require a scalar value that can be tested for truth.
+static void requireCondition(MiniCType type, SourceLocation loc) {
+  if (!type.isNumeric())
+    reportError(ErrKind::Type, loc, "condition must be bool, int, or float");
+}
+
+// Array parameters ignore the outer extent. The remaining shape determines
+// stride.
+static bool compatibleParameter(const MiniCType &left, const MiniCType &right) {
+  if (!left.isArray() || !right.isArray())
+    return left == right;
+  return left.Scalar == right.Scalar &&
+         std::equal(left.Shape.begin() + 1, left.Shape.end(),
+                    right.Shape.begin() + 1, right.Shape.end());
+}
+
+struct SemanticSymbol {
+  // Type is the object's type or the function's return type.
+  MiniCType Type;
+  bool IsFunction = false;
+  bool Defined = false;
+  std::vector<MiniCType> Parameters;
+};
+
+class SemanticContext {
+  using Scope = std::map<std::string, SemanticSymbol>;
+  // The first scope is the shared file-scope namespace.
+  std::vector<Scope> Scopes{1};
+
+public:
+  ScalarType ReturnType = ScalarType::Void;
+
+  // Start a nested lexical scope.
+  void enterScope() { Scopes.emplace_back(); }
+  // Restore the enclosing scope.
+  void leaveScope() { Scopes.pop_back(); }
+
+  // Register a variable or parameter in the current scope.
+  void declareObject(const std::string &name, MiniCType type,
+                     SourceLocation loc) {
+    // Inserting only into the current scope allows shadowing in nested blocks.
+    if (!Scopes.back().emplace(name, SemanticSymbol{std::move(type)}).second)
+      reportError(ErrKind::Scope, loc,
+                  "identifier '" + name +
+                      "' is already declared in this scope");
+  }
+
+  // Resolve a name from the innermost scope outward.
+  const SemanticSymbol *lookup(const std::string &name) const {
+    // The nearest declaration wins for both variable references and calls.
+    for (auto scope = Scopes.rbegin(); scope != Scopes.rend(); ++scope) {
+      auto symbol = scope->find(name);
+      if (symbol != scope->end())
+        return &symbol->second;
+    }
+    return nullptr;
+  }
+
+  // Register a function signature or check it against an earlier declaration.
+  void declareFunction(const FunctionPrototypeAST &prototype, bool definition,
+                       SourceLocation loc) {
+    SemanticSymbol signature{
+        {scalarType(prototype.getType()), {}}, true, definition, {}};
+    // Parameter names must be unique even for an extern with no body scope.
+    std::set<std::string> parameterNames;
+    for (const auto &param : prototype.getParams()) {
+      auto type = objectType(param->getType(), param->getDimensions(),
+                             param->getLocation(), /*arrayParameter=*/true);
+      if (!parameterNames.insert(param->getName()).second)
+        reportError(ErrKind::Scope, param->getLocation(),
+                    "duplicate parameter '" + param->getName() + "'");
+      signature.Parameters.push_back(std::move(type));
+    }
+
+    const auto &name = prototype.getName();
+    auto [entry, inserted] = Scopes.front().try_emplace(name, signature);
+    if (inserted)
+      return;
+
+    auto &previous = entry->second;
+    // A compatible prototype and definition share one symbol and one body.
+    if (!previous.IsFunction)
+      reportError(ErrKind::Scope, loc,
+                  "function '" + name + "' conflicts with a variable");
+    if (!(previous.Type == signature.Type) ||
+        !std::equal(previous.Parameters.begin(), previous.Parameters.end(),
+                    signature.Parameters.begin(), signature.Parameters.end(),
+                    compatibleParameter))
+      reportError(ErrKind::Type, loc,
+                  "conflicting declarations for function '" + name + "'");
+    if (definition && previous.Defined)
+      reportError(ErrKind::Scope, loc,
+                  "duplicate function definition '" + name + "'");
+
+    previous.Defined |= definition;
+  }
+};
+
+// Check declarations in source order so each use sees only declarations already
+// in scope. A function registers its own signature before checking its body.
+MiniCType ProgramAST::check(SemanticContext &context) {
+  for (const auto &decl : Decls)
+    decl->check(context);
+  return {ScalarType::Void, {}};
+}
+
+// Validate and register an external function prototype.
+MiniCType ExternDeclAST::check(SemanticContext &context) {
+  context.declareFunction(*Proto, false, Loc);
+  return {ScalarType::Void, {}};
+}
+
+// Register the signature, then check the body with parameters in scope.
+MiniCType FunctionDeclAST::check(SemanticContext &context) {
+  context.declareFunction(*Proto, true, Loc);
+  context.ReturnType = scalarType(Proto->getType());
+  // Parameters and the function body's outer declarations share a scope.
+  context.enterScope();
+  for (const auto &param : Proto->getParams())
+    context.declareObject(
+        param->getName(),
+        {scalarType(param->getType()), param->getDimensions()},
+        param->getLocation());
+  Block->checkInCurrentScope(context);
+  context.leaveScope();
+  return {ScalarType::Void, {}};
+}
+
+// Validate a global variable type and add it to file scope.
+MiniCType GlobVarDeclAST::check(SemanticContext &context) {
+  context.declareObject(getName(), objectType(Type, Sizes, Loc), Loc);
+  return {ScalarType::Void, {}};
+}
+
+// Validate a local variable type and add it to the current block scope.
+MiniCType VarDeclAST::check(SemanticContext &context) {
+  context.declareObject(getName(), objectType(Type, Sizes, Loc), Loc);
+  return {ScalarType::Void, {}};
+}
+
+// Check all declarations and statements using the active scope.
+void BlockAST::checkInCurrentScope(SemanticContext &context) {
+  for (const auto &decl : LocalDecls)
+    decl->check(context);
+  // Check every statement, including those after a return.
+  for (const auto &statement : Stmts)
+    statement->check(context);
+}
+
+// Check a nested block in its own lexical scope.
+MiniCType BlockAST::check(SemanticContext &context) {
+  context.enterScope();
+  checkInCurrentScope(context);
+  context.leaveScope();
+  return {ScalarType::Void, {}};
+}
+
+// Check the condition and each branch.
+MiniCType IfExprAST::check(SemanticContext &context) {
+  requireCondition(Cond->check(context), Loc);
+  // Both branches need checking even when the condition is a constant.
+  Then->check(context);
+  if (Else)
+    Else->check(context);
+  return {ScalarType::Void, {}};
+}
+
+// Check the loop condition and body.
+MiniCType WhileExprAST::check(SemanticContext &context) {
+  requireCondition(Cond->check(context), Loc);
+  Body->check(context);
+  return {ScalarType::Void, {}};
+}
+
+// Check an explicit return against the enclosing function signature.
+MiniCType ReturnAST::check(SemanticContext &context) {
+  MiniCType target{context.ReturnType, {}};
+  if (!Val) {
+    if (target.Scalar != ScalarType::Void)
+      reportError(ErrKind::Type, Loc, "non-void function must return a value");
+  } else {
+    if (target.Scalar == ScalarType::Void)
+      reportError(ErrKind::Type, Loc, "void function cannot return a value");
+    requireWidening(Val->check(context), target, "return value", Loc);
+  }
+  return {ScalarType::Void, {}};
+}
+
+// Resolve a variable and determine the type left after its subscripts.
+MiniCType VariableASTnode::checkAddress(SemanticContext &context) {
+  const auto *symbol = context.lookup(Name);
+  if (!symbol)
+    reportError(ErrKind::Scope, Loc,
+                "use of undeclared variable '" + Name + "'");
+  if (symbol->IsFunction)
+    reportError(ErrKind::Type, Loc,
+                "function '" + Name + "' used as a variable");
+  MiniCType type = symbol->Type;
+  if (Indices.size() > type.Shape.size())
+    reportError(ErrKind::Type, Loc, "too many indices for '" + Name + "'");
+  for (const auto &index : Indices) {
+    if (!(index->check(context) == MiniCType{ScalarType::Int, {}}))
+      reportError(ErrKind::Type, Loc, "array index must have type int");
+  }
+  // Each index consumes one dimension. A partial access can still denote a row.
+  type.Shape.erase(type.Shape.begin(), type.Shape.begin() + Indices.size());
+  return type;
+}
+
+// Require a variable read to produce a scalar value.
+MiniCType VariableASTnode::check(SemanticContext &context) {
+  auto type = checkAddress(context);
+  if (type.isArray())
+    reportError(ErrKind::Type, Loc,
+                "array '" + Name + "' requires an index for each dimension");
+  return type;
+}
+
+// Check the assignment target and the conversion of the assigned value.
+MiniCType AssignmentAST::check(SemanticContext &context) {
+  auto target = Target->checkAddress(context);
+  const auto &name = Target->getName();
+  if (target.isArray())
+    reportError(ErrKind::Type, Loc,
+                "assignment to array '" + name + "' requires a scalar element");
+  requireWidening(AssignedValue->check(context), target,
+                  "assignment to '" + name + "'", Loc);
+  return target;
+}
+
+// Resolve the callee and check argument count, types, and array shapes.
+MiniCType ArgsAST::check(SemanticContext &context) {
+  const auto *function = context.lookup(Callee);
+  if (!function)
+    reportError(ErrKind::Scope, Loc,
+                "use of undeclared function '" + Callee + "'");
+  if (!function->IsFunction)
+    reportError(ErrKind::Type, Loc, "cannot call variable '" + Callee + "'");
+  if (ArgsList.size() != function->Parameters.size())
+    reportError(ErrKind::Arity, Loc,
+                "'" + Callee + "' expects " +
+                    std::to_string(function->Parameters.size()) +
+                    " arguments, got " + std::to_string(ArgsList.size()));
+
+  for (size_t i = 0; i < ArgsList.size(); ++i) {
+    const auto &parameter = function->Parameters[i];
+    if (parameter.isArray()) {
+      // Whole arrays and subarrays are passed by address. Check their shape
+      // before LLVM lowers both forms to an opaque pointer.
+      auto *variable = ArgsList[i]->asVariable();
+      if (!variable)
+        reportError(ErrKind::Type, Loc,
+                    "expected array argument to '" + Callee + "'");
+      if (!compatibleParameter(variable->checkAddress(context), parameter))
+        reportError(ErrKind::Type, variable->Loc,
+                    "incompatible array element type or shape for '" +
+                        variable->getName() + "'");
+    } else {
+      requireWidening(ArgsList[i]->check(context), parameter,
+                      "argument to '" + Callee + "'", Loc);
+    }
+  }
+  return function->Type;
+}
+
+// Check the operand and compute the unary result type.
+MiniCType UnaryExprAST::check(SemanticContext &context) {
+  auto operand = Operand->check(context);
+  if (!operand.isNumeric())
+    reportError(ErrKind::Type, Loc,
+                Operation == '!' ? "logical '!' requires a scalar value"
+                                 : "unary '-' requires an integer or a float");
+  if (Operation == '!')
+    return {ScalarType::Bool, {}};
+  return {std::max(operand.Scalar, ScalarType::Int), {}};
+}
+
+// Check both operands and compute the binary expression type.
+MiniCType ExprAST::check(SemanticContext &context) {
+  // Type both operands even when short-circuiting can skip the RHS at runtime.
+  auto left = Left->check(context);
+  auto right = Right->check(context);
+  if (Op == "&&" || Op == "||") {
+    requireCondition(left, Loc);
+    requireCondition(right, Loc);
+    return {ScalarType::Bool, {}};
+  }
+  if (!left.isNumeric() || !right.isNumeric())
+    reportError(ErrKind::Type, Loc,
+                "binary operands must be bools, integers, or floats");
+
+  // Arithmetic promotes bool to int. Lowering uses this common operand type
+  // even when a comparison produces a bool result.
+  OperandType = std::max({left.Scalar, right.Scalar, ScalarType::Int});
+  if (Op == "%" && OperandType == ScalarType::Float)
+    reportError(ErrKind::Type, Loc, "operator '%' requires integer operands");
+  if (Op == "+" || Op == "-" || Op == "*" || Op == "/" || Op == "%")
+    return {OperandType, {}};
+  return {ScalarType::Bool, {}};
+}
+
+//===----------------------------------------------------------------------===//
 // Code Generation
 //===----------------------------------------------------------------------===//
 
@@ -2056,33 +2484,23 @@ static std::map<std::string, Storage> GlobalNamedValues;
 static std::vector<std::map<std::string, Storage>> LocalScopes;
 static BasicBlock *CurrentFunctionEntry = nullptr;
 
-// Useful codegen helper methods. 
-
-[[noreturn]] static void CodegenError(const std::string &message) {
-  reportError(ErrKind::Type, SourceLocation{}, message);
+// Map each MiniC scalar type to its LLVM representation.
+static Type *getLLVMType(ScalarType type) {
+  switch (type) {
+  case ScalarType::Bool: return Type::getInt1Ty(TheContext);
+  case ScalarType::Int: return Type::getInt32Ty(TheContext);
+  case ScalarType::Float: return Type::getFloatTy(TheContext);
+  case ScalarType::Void: return Type::getVoidTy(TheContext);
+  }
+  llvm_unreachable("unknown MiniC type");
 }
 
-[[noreturn]] static void CodegenError(ErrKind kind, SourceLocation location,
-                                      const std::string &message) {
-  reportError(kind, location, message);
+// Resolve a scalar type name to its LLVM representation.
+static Type *getLLVMType(StringRef type) {
+  return getLLVMType(scalarType(type));
 }
 
-static Type *getLLVMType(const std::string &type) {
-  if (type == "int")
-    return Type::getInt32Ty(TheContext);
-
-  if (type == "float")
-    return Type::getFloatTy(TheContext);
-
-  if (type == "bool")
-    return Type::getInt1Ty(TheContext);
-
-  if (type == "void")
-    return Type::getVoidTy(TheContext);
-
-  CodegenError("unknown MiniC type '" + type + "'");
-}
-
+// Build nested LLVM array types from the innermost dimension outward.
 static Type *getObjectType(const std::string &type, const Dimensions &sizes,
                            bool arrayParameter = false) {
   Type *objectType = getLLVMType(type);
@@ -2093,8 +2511,8 @@ static Type *getObjectType(const std::string &type, const Dimensions &sizes,
   return objectType;
 }
 
-static Function *declareFunction(const FunctionPrototypeAST &prototype,
-                                 SourceLocation location) {
+// Create or reuse the LLVM declaration for a checked signature.
+static Function *declareFunction(const FunctionPrototypeAST &prototype) {
   const std::string &name = prototype.getName();
   std::vector<Type *> parameterTypes;
 
@@ -2113,14 +2531,8 @@ static Function *declareFunction(const FunctionPrototypeAST &prototype,
                         parameterTypes, false);
 
   auto existing = NamedFunctions.find(name);
-  if (existing != NamedFunctions.end()) {
-    if (existing->second->getFunctionType() != functionType ||
-        ArrayParameterTypes.at(existing->second) != arrayParameterTypes)
-      CodegenError(ErrKind::Type, location,
-                   "conflicting declarations for function '" + name + "'");
-
+  if (existing != NamedFunctions.end())
     return existing->second;
-  }
 
   Function *function = Function::Create(
       functionType,
@@ -2133,6 +2545,7 @@ static Function *declareFunction(const FunctionPrototypeAST &prototype,
   return function;
 }
 
+// Find the LLVM storage for the nearest local declaration.
 static const Storage *lookupLocal(const std::string &name) {
   for (auto scope = LocalScopes.rbegin(); scope != LocalScopes.rend(); ++scope) {
     auto it = scope->find(name); 
@@ -2142,70 +2555,39 @@ static const Storage *lookupLocal(const std::string &name) {
   return nullptr; 
 }
 
+// Check whether the current LLVM block can still accept instructions.
 static bool currentBlockHasTerminator() {
   BasicBlock *block = Builder.GetInsertBlock();
   return block && !block->empty() && block->back().isTerminator();
 }
 
-static int wideningRank(Type *t) {
-  if (t->isIntegerTy(1))  return 0;
-  if (t->isIntegerTy(32)) return 1;
-  if (t->isFloatTy())     return 2;
-  return -1;
-}
-
-static Value *widenTo(Value *value, Type *targetType,
-                      const std::string &context, SourceLocation location) {
+// Semantic analysis has already validated the conversion.
+static Value *emitWidening(Value *value, Type *targetType) {
   Type *sourceType = value->getType();
   if (sourceType == targetType)
     return value;
-
-  int sourceRank = wideningRank(sourceType);
-  int targetRank = wideningRank(targetType);
-
-  bool unsupportedType = sourceRank < 0 || targetRank < 0;
-  bool isNarrowing     = sourceRank > targetRank;
-  if (unsupportedType || isNarrowing)
-    CodegenError(ErrKind::Type, location,
-                 "cannot convert value in " + context +
-                     " (narrowing or invalid)");
-
-  const int BOOL_RANK = 0, INT_RANK = 1;
-
-  if (targetRank == INT_RANK)
-    return Builder.CreateZExt(value, targetType);     // bool -> int
-  if (sourceRank == BOOL_RANK)
-    return Builder.CreateUIToFP(value, targetType);   // bool -> float
-  return Builder.CreateSIToFP(value, targetType);     // int  -> float
+  if (targetType->isIntegerTy(32))
+    return Builder.CreateZExt(value, targetType);
+  if (sourceType->isIntegerTy(1))
+    return Builder.CreateUIToFP(value, targetType);
+  return Builder.CreateSIToFP(value, targetType);
 }
 
-static Value *codegenCondition(Value *value, SourceLocation location) {
-  if (!value)
-    CodegenError(ErrKind::Type, location, "failed to generate condition");
-
-  if (value->getType()->isIntegerTy(1))
+// Convert a checked scalar condition to the i1 required by a branch.
+static Value *codegenCondition(Value *value) {
+  Type *type = value->getType();
+  if (type->isIntegerTy(1))
     return value;
+  if (type->isIntegerTy(32))
+    return Builder.CreateICmpNE(value, Builder.getInt32(0), "condition");
 
-  if (value->getType()->isIntegerTy(32)) {
-    return Builder.CreateICmpNE(
-        value,
-        ConstantInt::get(Type::getInt32Ty(TheContext), 0),
-        "condition");
-  }
-
-  if (value->getType()->isFloatTy()) {
-    return Builder.CreateFCmpUNE(
-        value,
-        ConstantFP::get(Type::getFloatTy(TheContext), 0.0),
-        "condition");
-  }
-
-  CodegenError(ErrKind::Type, location,
-               "condition must be bool, int, or float");
+  assert(type->isFloatTy());
+  return Builder.CreateFCmpUNE(value, ConstantFP::get(type, 0.0), "condition");
 }
 
 // AST codegen methods. 
 
+// Emit an i32 constant for an integer literal.
 Value *IntASTnode::codegen() {
   return ConstantInt::get(
     getLLVMType("int"),
@@ -2214,6 +2596,7 @@ Value *IntASTnode::codegen() {
   );
 }
 
+// Emit a single-precision constant for a float literal.
 Value *FloatASTnode::codegen() {
   return ConstantFP::get(
     getLLVMType("float"),
@@ -2221,39 +2604,30 @@ Value *FloatASTnode::codegen() {
   );
 }
 
+// Emit an i1 constant for a bool literal.
 Value *BoolASTnode::codegen() {
   return ConstantInt::get(getLLVMType("bool"), Bool ? 1 : 0);
 }
 
+// Find a variable's address or compute the address of its indexed element.
 Storage VariableASTnode::codegenAddress() {
   const Storage *storage = lookupLocal(Name);
-  if (!storage) {
-    auto global = GlobalNamedValues.find(Name);
-    if (global == GlobalNamedValues.end())
-      CodegenError(ErrKind::Scope, Loc,
-                   "use of undeclared variable '" + Name + "'");
-    storage = &global->second;
-  }
+  if (!storage)
+    storage = &GlobalNamedValues.at(Name);
   if (Indices.empty())
     return *storage;
 
   std::vector<Value *> indices;
+  // Local and global addresses point to the whole array. An array parameter
+  // already points to its first outer element, so it needs no leading zero.
   if (!storage->IsArrayParameter)
     indices.push_back(Builder.getInt32(0));
 
   Type *elementType = storage->StoredType;
   for (size_t i = 0; i < Indices.size(); ++i) {
-    if (i != 0 || !storage->IsArrayParameter) {
-      auto *array = dyn_cast<ArrayType>(elementType);
-      if (!array)
-        CodegenError(ErrKind::Type, Loc, "too many indices for '" + Name + "'");
-      elementType = array->getElementType();
-    }
-
-    Value *index = Indices[i]->codegen();
-    if (!index || !index->getType()->isIntegerTy(32))
-      CodegenError(ErrKind::Type, Loc, "array index must have type int");
-    indices.push_back(index);
+    if (i != 0 || !storage->IsArrayParameter)
+      elementType = cast<ArrayType>(elementType)->getElementType();
+    indices.push_back(Indices[i]->codegen());
   }
 
   Value *address = Builder.CreateGEP(storage->StoredType, storage->Address,
@@ -2261,65 +2635,37 @@ Storage VariableASTnode::codegenAddress() {
   return {address, elementType};
 }
 
+// Load a checked scalar from its address.
 Value *VariableASTnode::codegen() {
   Storage storage = codegenAddress();
-  if (storage.IsArrayParameter || storage.StoredType->isArrayTy())
-    CodegenError(ErrKind::Type, Loc,
-                 "array '" + Name + "' requires an index for each dimension");
   return Builder.CreateLoad(storage.StoredType, storage.Address, Name + ".value");
 }
 
-Value *VariableASTnode::codegenArrayArgument(Type *expectedElementType) {
+// Pass a pointer to the first element of an array or subarray.
+Value *VariableASTnode::codegenArrayArgument() {
   Storage storage = codegenAddress();
-  auto *arrayType = dyn_cast<ArrayType>(storage.StoredType);
-  Type *elementType = storage.IsArrayParameter
-                          ? storage.StoredType
-                          : (arrayType ? arrayType->getElementType() : nullptr);
-  if (elementType != expectedElementType)
-    CodegenError(ErrKind::Type, Loc,
-                 "incompatible array element type or shape for '" + Name + "'");
-
   if (storage.IsArrayParameter)
     return storage.Address;
 
   Value *indices[] = {Builder.getInt32(0), Builder.getInt32(0)};
-  return Builder.CreateGEP(arrayType, storage.Address, indices, Name + ".data");
+  return Builder.CreateGEP(storage.StoredType, storage.Address, indices, Name + ".data");
 }
 
+// Allocate local storage and zero array elements when the declaration executes.
 Value *VarDeclAST::codegen() {
-  if (LocalScopes.empty())
-    CodegenError("local declaration outside a function scope"); 
-  
-    auto &currentScope = LocalScopes.back(); 
-
-    if (currentScope.find(getName()) != currentScope.end())
-      CodegenError(ErrKind::Scope, Loc,
-                   "identifier '" + getName() +
-                       "' is already declared in this scope");
-
-    if (!CurrentFunctionEntry)
-      CodegenError("local declaration outside a function body");
-
-    IRBuilder<> entryBuilder(CurrentFunctionEntry);
-    entryBuilder.SetInsertPoint(CurrentFunctionEntry,
-                                CurrentFunctionEntry->begin());
-    llvm::Type *objectType = getObjectType(Type, Sizes);
-    AllocaInst *allocation =
-        entryBuilder.CreateAlloca(objectType, nullptr, getName());
-    if (objectType->isArrayTy())
-      Builder.CreateStore(Constant::getNullValue(objectType), allocation);
-
-    currentScope[getName()] = {allocation, objectType};
-
-    return allocation;
+  // Reserve storage once per call. Zero an array when execution reaches its
+  // declaration so each loop iteration sees a freshly initialized array.
+  IRBuilder<> entryBuilder(CurrentFunctionEntry, CurrentFunctionEntry->begin());
+  llvm::Type *objectType = getObjectType(Type, Sizes);
+  AllocaInst *allocation = entryBuilder.CreateAlloca(objectType, nullptr, getName());
+  if (objectType->isArrayTy())
+    Builder.CreateStore(Constant::getNullValue(objectType), allocation);
+  LocalScopes.back().emplace(getName(), Storage{allocation, objectType});
+  return allocation;
 }
 
+// Create a zero-initialized LLVM global with external linkage.
 Value *GlobVarDeclAST::codegen() {
-  if (GlobalNamedValues.find(getName()) != GlobalNamedValues.end())
-    CodegenError(ErrKind::Scope, Loc,
-                 "identifier '" + getName() +
-                     "' is already declared in this scope");
-
   llvm::Type *llvmType = getObjectType(Type, Sizes);
 
   auto *global = new GlobalVariable(
@@ -2336,23 +2682,21 @@ Value *GlobVarDeclAST::codegen() {
   return global;
 }
 
+// Lower a binary expression, including short-circuit control flow.
 Value *ExprAST::codegen() {
   Value *left = Left->codegen();
-  if (!left)
-    CodegenError("failed to generate left operand");
 
   if (Op == "&&" || Op == "||") {
     BasicBlock *leftBlock = Builder.GetInsertBlock();
-    if (!leftBlock)
-      CodegenError("logical expression outside a function");
 
     Function *function = leftBlock->getParent();
     BasicBlock *rightBlock =
         BasicBlock::Create(TheContext, "logic.rhs", function);
     BasicBlock *mergeBlock =
         BasicBlock::Create(TheContext, "logic.end", function);
-    Value *leftCondition = codegenCondition(left, Loc);
+    Value *leftCondition = codegenCondition(left);
 
+    // The left operand either determines the result or sends control to the RHS.
     if (Op == "&&")
       Builder.CreateCondBr(leftCondition, rightBlock, mergeBlock);
     else
@@ -2360,15 +2704,12 @@ Value *ExprAST::codegen() {
 
     Builder.SetInsertPoint(rightBlock);
     Value *right = Right->codegen();
-    if (!right)
-      CodegenError("failed to generate right operand");
-    Value *rightCondition = codegenCondition(right, Loc);
+    Value *rightCondition = codegenCondition(right);
     BasicBlock *rightEnd = Builder.GetInsertBlock();
-    if (currentBlockHasTerminator())
-      CodegenError("logical operand cannot terminate a block");
     Builder.CreateBr(mergeBlock);
 
     Builder.SetInsertPoint(mergeBlock);
+    // Select the short-circuit constant or the RHS value by predecessor block.
     PHINode *result = Builder.CreatePHI(Type::getInt1Ty(TheContext), 2,
                                         "logical");
     if (Op == "&&") {
@@ -2382,30 +2723,13 @@ Value *ExprAST::codegen() {
   }
 
   Value *right = Right->codegen();
-  if (!right)
-    CodegenError("failed to generate right operand");
 
-  int leftRank = wideningRank(left->getType());
-  int rightRank = wideningRank(right->getType());
-  if (leftRank < 0 || rightRank < 0)
-    CodegenError(ErrKind::Type, Loc,
-                 "binary operands must be bools, integers, or floats");
-
-  int commonRank = std::max({leftRank, rightRank, 1});
-  Type *commonType = commonRank == 0
-                         ? getLLVMType("bool")
-                         : (commonRank == 1 ? getLLVMType("int")
-                                            : getLLVMType("float"));
-  left = widenTo(left, commonType, "binary expression", Loc);
-  right = widenTo(right, commonType, "binary expression", Loc);
-
-  const bool useFloat = commonRank == 2;
+  Type *commonType = getLLVMType(OperandType);
+  left = emitWidening(left, commonType);
+  right = emitWidening(right, commonType);
+  const bool useFloat = OperandType == ScalarType::Float;
 
   if (Op == "+" || Op == "-" || Op == "*" || Op == "/" || Op == "%") {
-    if (Op == "%" && useFloat)
-      CodegenError(ErrKind::Type, Loc,
-                   "operator '%' requires integer operands");
-
     if (useFloat) {
       if (Op == "+")
         return Builder.CreateFAdd(left, right, "faddtmp");
@@ -2448,7 +2772,7 @@ Value *ExprAST::codegen() {
     intPredicate = ICmpInst::ICMP_SGE;
     floatPredicate = FCmpInst::FCMP_OGE;
   } else {
-    CodegenError("unknown binary operator '" + Op + "'");
+    llvm_unreachable("unknown binary operator");
   }
 
   if (useFloat)
@@ -2456,6 +2780,7 @@ Value *ExprAST::codegen() {
   return Builder.CreateICmp(intPredicate, left, right, "cmptmp");
 }
 
+// Emit declarations and statements in the current scope.
 Value *BlockAST::codegenContents() {
   Value *lastValue = nullptr; 
 
@@ -2463,6 +2788,7 @@ Value *BlockAST::codegenContents() {
     declaration->codegen();
   }
 
+  // All statements have been checked. A terminator ends emission on this path.
   for (auto &statement : Stmts) {
     if (currentBlockHasTerminator())
       break;
@@ -2472,6 +2798,7 @@ Value *BlockAST::codegenContents() {
   return lastValue;
 }
 
+// Emit a nested block in its own local scope.
 Value *BlockAST::codegen() {
   LocalScopes.push_back({});
   Value *lastValue = codegenContents();
@@ -2479,16 +2806,14 @@ Value *BlockAST::codegen() {
   return lastValue;
 }
 
+// Emit a function body in the scope that already holds its parameters.
 Value *BlockAST::codegenInCurrentScope() {
   return codegenContents();
 }
 
+// Bind parameters, emit the function body, and finish any fallthrough path.
 Value *FunctionDeclAST::codegen() {
   Function *function = NamedFunctions.at(Proto->getName());
-
-  if (!function->empty())
-    CodegenError(ErrKind::Scope, Loc,
-                 "duplicate function definition '" + Proto->getName() + "'");
 
   BasicBlock *entry = BasicBlock::Create(TheContext, "entry", function);
   Builder.SetInsertPoint(entry);
@@ -2500,12 +2825,6 @@ Value *FunctionDeclAST::codegen() {
   for (Argument &argument : function->args()) {
     const auto &parameter = Proto->getParams().at(index);
     Type *elementType = ArrayParameterTypes.at(function).at(index++);
-    if (LocalScopes.back().find(parameter->getName()) !=
-        LocalScopes.back().end())
-      CodegenError(ErrKind::Scope, Loc,
-                   "identifier '" + parameter->getName() +
-                       "' is already declared in this scope");
-
     if (elementType) {
       LocalScopes.back()[parameter->getName()] = {&argument, elementType, true};
     } else {
@@ -2525,9 +2844,8 @@ Value *FunctionDeclAST::codegen() {
     } else if (Proto->getName() == "main" && returnType->isIntegerTy(32)) {
       Builder.CreateRet(Builder.getInt32(0));
     } else {
-      CodegenError(ErrKind::Type, Loc,
-                   "control may reach end of non-void function '" +
-                       Proto->getName() + "' without returning a value");
+      // A caller may discard the result of a function that falls through.
+      Builder.CreateRet(PoisonValue::get(returnType));
     }
   }
 
@@ -2536,20 +2854,16 @@ Value *FunctionDeclAST::codegen() {
   return function;
 }
 
+// Branch on the condition and join paths that fall through.
 Value *IfExprAST::codegen() {
   BasicBlock *currentBlock = Builder.GetInsertBlock();
-  if (!currentBlock)
-    CodegenError("if statement outside a function");
 
   Function *function = currentBlock->getParent();
   BasicBlock *thenBlock = BasicBlock::Create(TheContext, "if.then", function);
   BasicBlock *elseBlock = BasicBlock::Create(TheContext, "if.else", function);
   BasicBlock *mergeBlock = BasicBlock::Create(TheContext, "if.end", function);
 
-  Value *conditionValue = Cond->codegen();
-  if (!conditionValue)
-    CodegenError(ErrKind::Type, Loc, "failed to generate if condition");
-  Value *condition = codegenCondition(conditionValue, Loc);
+  Value *condition = codegenCondition(Cond->codegen());
   Builder.CreateCondBr(condition, thenBlock, elseBlock);
 
   Builder.SetInsertPoint(thenBlock);
@@ -2561,7 +2875,6 @@ Value *IfExprAST::codegen() {
   Builder.SetInsertPoint(elseBlock);
   if (Else)
     Else->codegen();
-  BasicBlock *elseEndBlock = Builder.GetInsertBlock();
   bool elseTerminated = currentBlockHasTerminator();
   if (!elseTerminated)
     Builder.CreateBr(mergeBlock);
@@ -2575,10 +2888,9 @@ Value *IfExprAST::codegen() {
   return nullptr;
 }
 
+// Emit the condition, loop body, and exit blocks.
 Value *WhileExprAST::codegen() {
   BasicBlock *currentBlock = Builder.GetInsertBlock();
-  if (!currentBlock)
-    CodegenError("while statement outside a function");
 
   Function *function = currentBlock->getParent();
   BasicBlock *conditionBlock =
@@ -2591,10 +2903,7 @@ Value *WhileExprAST::codegen() {
   Builder.CreateBr(conditionBlock);
 
   Builder.SetInsertPoint(conditionBlock);
-  Value *conditionValue = Cond->codegen();
-  if (!conditionValue)
-    CodegenError(ErrKind::Type, Loc, "failed to generate while condition");
-  Value *condition = codegenCondition(conditionValue, Loc);
+  Value *condition = codegenCondition(Cond->codegen());
   bool infinite = false;
   if (auto *constant = dyn_cast<ConstantInt>(condition))
     infinite = constant->isOne();
@@ -2611,178 +2920,74 @@ Value *WhileExprAST::codegen() {
   return nullptr;
 }
 
+// Emit the explicit return and any widening required by the signature.
 Value *ReturnAST::codegen() {
-  BasicBlock *block = Builder.GetInsertBlock(); 
+  if (!Val)
+    return Builder.CreateRetVoid();
 
-  if (!block) 
-    CodegenError("return outside a function"); 
-
-  Function *function = block->getParent();
-  Type *returnType = function->getReturnType(); 
-
-  if (!getValue()) {
-    if (!returnType->isVoidTy())
-      CodegenError(ErrKind::Type, Loc,
-                   "non-void function must return a value");
-    
-    return Builder.CreateRetVoid(); 
-  }
-
-  if (returnType->isVoidTy()) 
-    CodegenError(ErrKind::Type, Loc,
-                 "void function cannot return a value");
-  
-  Value *value = getValue()->codegen(); 
-  if (!value)
-    CodegenError(ErrKind::Type, Loc, "failed to generate return value");
-
-  value = widenTo(value, returnType,
-                  "return from function '" + function->getName().str() + "'",
-                  Loc);
-
-  return Builder.CreateRet(value);
+  Type *returnType = Builder.GetInsertBlock()->getParent()->getReturnType();
+  return Builder.CreateRet(emitWidening(Val->codegen(), returnType));
 }
 
+// Lower arguments according to the callee's LLVM signature.
 Value *ArgsAST::codegen() {
-  if (lookupLocal(Callee) ||
-      GlobalNamedValues.find(Callee) != GlobalNamedValues.end())
-    CodegenError(ErrKind::Type, Loc,
-                 "cannot call variable '" + Callee + "'");
-
-  auto functionIt = NamedFunctions.find(Callee);
-
-  if (functionIt == NamedFunctions.end())
-    CodegenError(ErrKind::Scope, Loc,
-                 "use of undeclared function '" + Callee + "'");
-
-  Function *function = functionIt->second;
+  Function *function = NamedFunctions.at(Callee);
   FunctionType *functionType = function->getFunctionType();
-
-  if (functionType->getNumParams() != ArgsList.size()) {
-    CodegenError(ErrKind::Arity, Loc,
-                 "'" + Callee + "' expects " +
-                     std::to_string(functionType->getNumParams()) +
-                     " arguments, got " + std::to_string(ArgsList.size()));
-  }
-
-  std::vector<Value *> arguments;
-
   const auto &arrayParameterTypes = ArrayParameterTypes.at(function);
+  std::vector<Value *> arguments;
   for (size_t i = 0; i < ArgsList.size(); ++i) {
-    if (Type *elementType = arrayParameterTypes[i]) {
-      auto *variable = ArgsList[i]->asVariable();
-      if (!variable)
-        CodegenError(ErrKind::Type, Loc,
-                     "expected array argument to '" + Callee + "'");
-      arguments.push_back(variable->codegenArrayArgument(elementType));
-      continue;
-    }
-
-    Value *argument = ArgsList[i]->codegen();
-
-    if (!argument)
-      CodegenError(ErrKind::Type, Loc, "failed to generate function argument");
-
-    Type *expectedType = functionType->getParamType(i);
-
-    arguments.push_back(widenTo(argument, expectedType,
-                                "argument to '" + Callee + "'", Loc));
+    if (arrayParameterTypes[i])
+      arguments.push_back(ArgsList[i]->asVariable()->codegenArrayArgument());
+    else
+      arguments.push_back(emitWidening(ArgsList[i]->codegen(), functionType->getParamType(i)));
   }
 
-  if (functionType->getReturnType()->isVoidTy()) {
-    return Builder.CreateCall(function, arguments);
-  }
-
-  return Builder.CreateCall(function, arguments, "calltmp");
+  return Builder.CreateCall(function, arguments,
+                            functionType->getReturnType()->isVoidTy() ? "" : "calltmp");
 }
 
+// Emit logical negation or numeric negation.
 Value *UnaryExprAST::codegen() {
-  Value *value = getOperand()->codegen(); 
-
-  if (!value) 
-    CodegenError("failed to generate the unary operand");
-
-  if (getOperation() == '-') {
-    if (value->getType()->isIntegerTy()) {
-      value = widenTo(value, Type::getInt32Ty(TheContext), "unary '-'", Loc);
-      return Builder.CreateNeg(value, "negtmp");
-    }
-    
-    if (value->getType()->isFloatTy())
-      return Builder.CreateFNeg(value, "fnegtmp");
-
-    CodegenError(ErrKind::Type, Loc,
-                 "unary '-' requires an integer or a float");
-  }
-
-  if (getOperation() == '!') {
-    if (value->getType()->isIntegerTy(1)) {
-      return Builder.CreateICmpEQ(
-        value, 
-        ConstantInt::get(Type::getInt1Ty(TheContext), 0), 
-        "nottmp");
-    }
-
-    if (value->getType()->isIntegerTy(32)) {
-      return Builder.CreateICmpEQ(
-        value, 
-        ConstantInt::get(Type::getInt32Ty(TheContext), 0), 
-        "nottmp");
-    }
-
-    if (value->getType()->isFloatTy()) {
-      return Builder.CreateFCmpOEQ(
-        value, 
-        ConstantFP::get(Type::getFloatTy(TheContext), 0.0), 
-        "nottmp");
-    }
-
-    CodegenError(ErrKind::Type, Loc,
-                 "logical '!' requires a scalar value");
-  }
-
-  CodegenError("unknown unary operator");
+  Value *value = Operand->codegen();
+  if (Operation == '!')
+    return Builder.CreateNot(codegenCondition(value), "nottmp");
+  if (value->getType()->isFloatTy())
+    return Builder.CreateFNeg(value, "fnegtmp");
+  return Builder.CreateNeg(emitWidening(value, getLLVMType(ScalarType::Int)), "negtmp");
 }
 
+// Store the converted value and yield it for use in enclosing expressions.
 Value *AssignmentAST::codegen() {
-  const std::string &name = getTarget()->getName();
-
-  Storage target = getTarget()->codegenAddress();
-  if (target.IsArrayParameter || target.StoredType->isArrayTy())
-    CodegenError(ErrKind::Type, Loc,
-                 "assignment to array '" + name + "' requires a scalar element");
-
-  Value *value = getValue()->codegen();
-
-  if (!value) 
-    CodegenError(ErrKind::Type, Loc, "failed to generate assignment value");
-
-  value = widenTo(value, target.StoredType, "assignment to '" + name + "'", Loc);
-
+  Storage target = Target->codegenAddress();
+  Value *value = emitWidening(AssignedValue->codegen(), target.StoredType);
   Builder.CreateStore(value, target.Address);
-
   return value;
-
 }
 
+// An empty statement has no runtime effect.
 Value *EmptyStmtAST::codegen() {
   return nullptr;
 }
 
+// Create the LLVM signature ahead of emitting the function body.
 void FunctionDeclAST::declareCodegen() {
-  declareFunction(*getPrototype(), Loc);
+  declareFunction(*getPrototype());
 }
 
+// Register the external function signature for call lowering.
 void ExternDeclAST::declareCodegen() {
-  declareFunction(*getPrototype(), Loc);
+  declareFunction(*getPrototype());
 }
 
+// Lower an external prototype to an LLVM function declaration.
 Value *ExternDeclAST::codegen() {
-  return declareFunction(*getPrototype(), Loc);
+  return declareFunction(*getPrototype());
 }
 
+// Emit declarations and globals before lowering function bodies.
 Value *ProgramAST::codegen() {
-  // Register every function signature before generating any function body.
+  // Semantic analysis has already enforced source-order visibility. Create
+  // LLVM declarations up front so lowering can look up the approved names.
   for (auto &declaration : Decls)
     declaration->declareCodegen();
 
@@ -2797,17 +3002,10 @@ Value *ProgramAST::codegen() {
   return nullptr;
 }
 //===----------------------------------------------------------------------===//
-// AST Printer
-//===----------------------------------------------------------------------===//
-
-// void IntASTnode::display(int tabs) {
-//   printf("%s\n",getType().c_str());
-// }
-
-//===----------------------------------------------------------------------===//
 // Main driver code.
 //===----------------------------------------------------------------------===//
 
+// Parse and check the input, then verify and write the generated LLVM IR.
 int main(int argc, char **argv) {
   if (argc == 2) {
     InputFileName = argv[1];
@@ -2823,48 +3021,50 @@ int main(int argc, char **argv) {
 
   std::remove("output.ll");
 
-  // initialize line number and column numbers to zero
+  // Source positions are one-based.
   lineNo = 1;
   columnNo = 1;
 
   // Get the first token and parse from there.
   getNextToken();
 
-  // Make the module, which holds all the code.
-  TheModule = std::make_unique<Module>("mini-c", TheContext);
-
   auto program = parser();
+  fclose(pFile);
   printf("********************* AST (begin) *******************************\n");
   printf("%s\n", program->to_tree_string().c_str());
   printf("********************* AST (end) *********************************\n");
 
+  SemanticContext semantics;
+  program->check(semantics);
+
+  TheModule = std::make_unique<Module>("mini-c", TheContext);
   program->codegen();
 
   auto Filename = "output.ll";
   if (verifyModule(*TheModule, &errs())) {
     std::remove(Filename);
     fprintf(stderr, "LLVM module verification failed\n");
-    fclose(pFile);
     return 2;
   }
 
-  fprintf(stderr, "Compilation succeeded\n");
-  printf(
-      "********************* FINAL IR (begin) ****************************\n");
-  // Print out all of the generated code into a file called output.ll
-  // printf("%s\n", argv[1]);
   std::error_code EC;
   raw_fd_ostream dest(Filename, EC, sys::fs::OF_None);
 
   if (EC) {
-    errs() << "Could not open file: " << EC.message();
+    errs() << "Could not open file: " << Filename << ": " << EC.message()
+           << '\n';
     return 1;
   }
-  // TheModule->print(errs(), nullptr); // print IR to terminal
   TheModule->print(dest, nullptr);
-  printf(
-      "********************* FINAL IR (end) ******************************\n");
+  dest.close();
+  if (dest.has_error()) {
+    errs() << "Could not write file: " << Filename << ": "
+           << dest.error().message() << '\n';
+    dest.clear_error();
+    std::remove(Filename);
+    return 1;
+  }
 
-  fclose(pFile); // close the file that contains the code that was parsed
+  fprintf(stderr, "Compilation succeeded\n");
   return 0;
 }
