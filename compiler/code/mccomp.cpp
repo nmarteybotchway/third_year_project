@@ -1533,13 +1533,15 @@ static std::unique_ptr<ASTnode> ParseOrExpr() {
 //               | epsilon
 // Parse an assignment or an expression at higher precedence.
 static std::unique_ptr<ASTnode> ParseAssignment() {
+    const bool startsWithIdentifier = CurTok.type == IDENT;
     auto left = ParseOrExpr();
 
     if (CurTok.type != ASSIGN)
         return left;
 
     auto target = left->asVariable();
-    if (target == nullptr)
+    // Grouping preserves the inner AST, but a target must start with its name.
+    if (!startsWithIdentifier || target == nullptr)
         return LogError(CurTok, "invalid assignment target");
 
     TOKEN assignToken = CurTok;

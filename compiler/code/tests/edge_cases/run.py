@@ -89,7 +89,9 @@ CASES = (
     ("unbraced_if", "syntax error", None),
     ("nested_while_if", 4, None),
     ("call_assignment_argument", 21, None),
-    ("parenthesized_target", None, None),
+    ("parenthesized_target", "syntax error: invalid assignment target", None),
+    ("parenthesized_array_target", "syntax error: invalid assignment target", None),
+    ("parenthesized_assignment", 8, None),
     ("ast_mixed_precedence", 1, None),
 
     # Coursework section 2.1.

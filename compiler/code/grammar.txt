@@ -89,6 +89,10 @@ assignment ::= or_expr assign_tail
 assign_tail ::= "=" assignment
             | epsilon
 
+# If assign_tail starts with "=", or_expr must be an unparenthesized IDENT
+# or an unparenthesized indexed variable. Recursion on the right groups
+# a = b = c as a = (b = c).
+
 or_expr ::= and_expr or_expr_tail
 
 or_expr_tail ::= "||" and_expr or_expr_tail
