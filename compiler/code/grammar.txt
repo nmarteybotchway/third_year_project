@@ -1,7 +1,7 @@
 MiniC Grammar in BNF
 ====================
 
-This is the core MiniC grammar from the coursework specification.
+This is the transformed MiniC grammar used by the parser, including arrays.
 
 program ::= extern_list decl_list 
 
@@ -317,10 +317,8 @@ FOLLOW(expr) = { ")", ";", ",", "]" }
 Notes
 -----
 
-The coursework asks you to transform productions as needed into an equivalent
-LL(k) form suitable for predictive recursive descent parsing. In particular,
-the grammar above contains left-recursive productions that should not be used
-directly as recursive descent procedures.
+The grammar removes left recursion from the original coursework productions
+and separates expressions by precedence for predictive recursive descent.
 
 Arrays can have one to three dimensions, and each size must be written in
 the declaration. The semantic checker makes sure the array contains int or

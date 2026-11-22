@@ -44,7 +44,7 @@ CASES = (
     ("partial_array_value", "type error", None),
     ("void_as_argument", "type error", None),
     ("array_overindex", "type error", None),
-    ("float_index", "type error", None),
+    ("float_index", ":3:15: type error: array index must have type int, got float", None),
     ("array_assignment", "type error", None),
     ("float_modulo", "type error", None),
     ("invalid_lvalue", "error:", None),
@@ -96,6 +96,7 @@ CASES = (
 
     # Coursework section 2.1.
     ("param_body_redeclaration", "scope error", None),
+    ("invalid_parameter_type_after_comma", ":1:14: syntax error: expected 'int', 'float', or 'bool' as parameter type", None),
     ("param_child_shadow", 14, None),
     ("return_void_value", "type error", None),
     ("return_missing_value", "type error", None),
@@ -105,7 +106,7 @@ CASES = (
     ("zero_param_definition_arity", "arity error", None),
     ("widen_bool_float", 8, None),
     ("narrow_float_argument", "type error", None),
-    ("narrow_float_assignment", None, None),
+    ("narrow_float_assignment", "type error: cannot convert float to int in assignment to 'x'", None),
     ("int_to_bool_assignment", None, None),
     ("float_signed_zero_condition", 4, None),
     ("short_circuit_assignment", 3, None),

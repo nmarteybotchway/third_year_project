@@ -223,8 +223,6 @@ static TOKEN gettok() {
       return returnTok("float", FLOAT_TOK);
     if (globalLexeme == "void")
       return returnTok("void", VOID_TOK);
-    if (globalLexeme == "bool")
-      return returnTok("bool", BOOL_TOK);
     if (globalLexeme == "extern")
       return returnTok("extern", EXTERN);
     if (globalLexeme == "if")
@@ -290,40 +288,31 @@ static TOKEN gettok() {
     return returnTok(",", COMMA);
   }
 
-  if (isdigit(LastChar) || LastChar == '.') { // Number: [0-9]+.
-    std::string NumStr;
-
-    if (LastChar == '.') { // Floatingpoint Number: .[0-9]+
-      do {
-        NumStr += LastChar;
-        LastChar = getc(pFile);
-        columnNo++;
-      } while (isdigit(LastChar));
-
-      if (NumStr.size() == 1)
-        reportError(ErrKind::Lexical, returnTok(NumStr, INVALID),
-                    "expected a digit after '.'");
-      return returnTok(NumStr, FLOAT_LIT);
-    } else {
-      do { // Start of Number: [0-9]+
-        NumStr += LastChar;
-        LastChar = getc(pFile);
-        columnNo++;
-      } while (isdigit(LastChar));
-
-      if (LastChar == '.') { // Floatingpoint Number: [0-9]+.[0-9]+)
-        do {
-          NumStr += LastChar;
-          LastChar = getc(pFile);
-          columnNo++;
-        } while (isdigit(LastChar));
-
-        // FloatVal = strtof(NumStr.c_str(), nullptr);
-        return returnTok(NumStr, FLOAT_LIT);
-      } else { // Integer : [0-9]+
-        return returnTok(NumStr, INT_LIT);
-      }
+  if (isdigit(LastChar) || LastChar == '.') {
+    std::string number;
+    while (isdigit(LastChar)) {
+      number += LastChar;
+      LastChar = getc(pFile);
+      columnNo++;
     }
+
+    if (LastChar != '.')
+      return returnTok(number, INT_LIT);
+
+    // A float needs at least one digit on either side of the decimal point.
+    number += LastChar;
+    LastChar = getc(pFile);
+    columnNo++;
+    if (number.size() == 1 && !isdigit(LastChar))
+      reportError(ErrKind::Lexical, returnTok(number, INVALID),
+                  "expected a digit after '.'");
+
+    while (isdigit(LastChar)) {
+      number += LastChar;
+      LastChar = getc(pFile);
+      columnNo++;
+    }
+    return returnTok(number, FLOAT_LIT);
   }
 
   if (LastChar == '&') {
@@ -435,29 +424,42 @@ static TOKEN gettok() {
 // Parser
 //===----------------------------------------------------------------------===//
 
-/// CurTok/getNextToken - Provide a simple token buffer.  CurTok is the current
-/// token the parser is looking at.  getNextToken reads another token from the
-/// lexer and updates CurTok with its results.
+// The parser keeps one current token and advances directly through the lexer.
 static TOKEN CurTok;
-static std::deque<TOKEN> tok_buffer;
 
-static TOKEN getNextToken() {
-
-  if (tok_buffer.size() == 0)
-    tok_buffer.push_back(gettok());
-
-  TOKEN temp = tok_buffer.front();
-  tok_buffer.pop_front();
-
-  return CurTok = temp;
+static void getNextToken() {
+  CurTok = gettok();
 }
-
-static void putBackToken(TOKEN tok) { tok_buffer.push_front(tok); }
 
 class VariableASTnode;
 class SemanticContext;
 
 enum class ScalarType { Void, Bool, Int, Float };
+
+static bool isVariableTypeToken(int tokenType) {
+  return tokenType == INT_TOK || tokenType == FLOAT_TOK ||
+         tokenType == BOOL_TOK;
+}
+
+static ScalarType scalarTypeFromToken(int tokenType) {
+  switch (tokenType) {
+  case VOID_TOK: return ScalarType::Void;
+  case BOOL_TOK: return ScalarType::Bool;
+  case INT_TOK: return ScalarType::Int;
+  case FLOAT_TOK: return ScalarType::Float;
+  }
+  llvm_unreachable("expected a scalar type token");
+}
+
+static const char *scalarTypeName(ScalarType type) {
+  switch (type) {
+  case ScalarType::Void: return "void";
+  case ScalarType::Bool: return "bool";
+  case ScalarType::Int: return "int";
+  case ScalarType::Float: return "float";
+  }
+  llvm_unreachable("unknown MiniC type");
+}
 
 using Dimensions = std::vector<uint64_t>;
 
@@ -483,10 +485,7 @@ public:
   virtual VariableASTnode *asVariable() { return nullptr; }
   virtual MiniCType check(SemanticContext &context) = 0;
   virtual Value *codegen() { return nullptr; };
-  virtual std::string to_string() const { return ""; };
-  virtual std::string to_tree_string(unsigned indent = 0) const {
-    return std::string(indent, ' ') + to_string();
-  }
+  virtual std::string to_tree_string(unsigned indent = 0) const = 0;
 };
 
 /// IntASTnode - Class for integer literals like 1, 2, 10,
@@ -496,11 +495,8 @@ class IntASTnode : public ASTnode {
   std::string Name;
 
 public:
-  IntASTnode(TOKEN tok, int val) : Val(val), Tok(tok) {}
+  IntASTnode(TOKEN tok, int val) : Val(val), Tok(tok) { setLoc(tok); }
   const std::string &getType() const { return Tok.lexeme; }
-  std::string to_string() const override {
-    return "IntLiteral(" + Tok.lexeme + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "IntLiteral(" + Tok.lexeme + ")";
   }
@@ -516,11 +512,8 @@ class BoolASTnode : public ASTnode {
   TOKEN Tok;
 
 public:
-  BoolASTnode(TOKEN tok, bool B) : Bool(B), Tok(tok) {}
+  BoolASTnode(TOKEN tok, bool B) : Bool(B), Tok(tok) { setLoc(tok); }
   const std::string &getType() const { return Tok.lexeme; }
-  std::string to_string() const override {
-    return "BoolLiteral(" + Tok.lexeme + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "BoolLiteral(" + Tok.lexeme + ")";
   }
@@ -536,11 +529,8 @@ class FloatASTnode : public ASTnode {
   TOKEN Tok;
 
 public:
-  FloatASTnode(TOKEN tok, float Val) : Val(Val), Tok(tok) {}
+  FloatASTnode(TOKEN tok, float Val) : Val(Val), Tok(tok) { setLoc(tok); }
   const std::string &getType() const { return Tok.lexeme; }
-  std::string to_string() const override {
-    return "FloatLiteral(" + Tok.lexeme + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "FloatLiteral(" + Tok.lexeme + ")";
   }
@@ -581,18 +571,10 @@ public:
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
   VariableASTnode *asVariable() override { return this; }
-  std::string to_string() const override {
-    if (Indices.empty())
-      return "Variable(" + Name + ")";
-    std::string result = "ArrayAccess(" + Name;
-    for (const auto &index : Indices)
-      result += ", " + index->to_string();
-    return result + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     std::string padding(indent, ' ');
     if (Indices.empty())
-      return padding + to_string();
+      return padding + "Variable(" + Name + ")";
 
     std::string result = padding + "ArrayAccess(" + Name;
     for (const auto &index : Indices)
@@ -616,20 +598,20 @@ static std::string formatDimensions(const Dimensions &dimensions) {
 /// ParamAST - Class for a parameter declaration
 class ParamAST {
   std::string Name;
-  std::string Type;
+  ScalarType Type;
   Dimensions Sizes;
   SourceLocation Loc;
 
 public:
-  ParamAST(const std::string &name, const std::string &type,
+  ParamAST(const std::string &name, ScalarType type,
            Dimensions sizes, SourceLocation location)
       : Name(name), Type(type), Sizes(std::move(sizes)), Loc(location) {}
   SourceLocation getLocation() const { return Loc; }
   const std::string &getName() const { return Name; }
   const Dimensions &getDimensions() const { return Sizes; }
-  const std::string &getType() const { return Type; }
+  ScalarType getType() const { return Type; }
   std::string to_string() const {
-    return Type + " " + Name + formatDimensions(Sizes);
+    return std::string(scalarTypeName(Type)) + " " + Name + formatDimensions(Sizes);
   }
 };
 
@@ -646,18 +628,18 @@ public:
 /// VarDeclAST - Class for a variable declaration
 class VarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
-  std::string Type;
+  ScalarType Type;
   Dimensions Sizes;
 
 public:
-  VarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type,
+  VarDeclAST(std::unique_ptr<VariableASTnode> var, ScalarType type,
              Dimensions sizes)
       : Var(std::move(var)), Type(type), Sizes(std::move(sizes)) {}
-  const std::string &getType() const { return Type; }
+  ScalarType getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
-  std::string to_string() const override {
-    return "LocalDecl(" + Type + " " + getName() +
-           formatDimensions(Sizes) + ")";
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "LocalDecl(" + scalarTypeName(Type) + " " +
+           getName() + formatDimensions(Sizes) + ")";
   }
 
   MiniCType check(SemanticContext &context) override;
@@ -667,19 +649,19 @@ public:
 /// GlobVarDeclAST - Class for a Global variable declaration
 class GlobVarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
-  std::string Type;
+  ScalarType Type;
   Dimensions Sizes;
 
 public:
-  GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type,
+  GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, ScalarType type,
                  Dimensions sizes)
       : Var(std::move(var)), Type(type), Sizes(std::move(sizes)) {}
-  const std::string &getType() const { return Type; }
+  ScalarType getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
   void generateGlobalCodegen() override { codegen(); }
-  std::string to_string() const override {
-    return "GlobalDecl(" + Type + " " + getName() +
-           formatDimensions(Sizes) + ")";
+  std::string to_tree_string(unsigned indent = 0) const override {
+    return std::string(indent, ' ') + "GlobalDecl(" + scalarTypeName(Type) + " " +
+           getName() + formatDimensions(Sizes) + ")";
   }
 
   MiniCType check(SemanticContext &context) override;
@@ -689,23 +671,23 @@ public:
 /// FunctionPrototypeAST - Class for a function declaration's signature
 class FunctionPrototypeAST {
   std::string Name;
-  std::string Type;
+  ScalarType Type;
   std::vector<std::unique_ptr<ParamAST>> Params; // vector of parameters
 
 public:
-  FunctionPrototypeAST(const std::string &name, const std::string &type,
+  FunctionPrototypeAST(const std::string &name, ScalarType type,
                        std::vector<std::unique_ptr<ParamAST>> params)
       : Name(name), Type(type), Params(std::move(params)) {}
 
   const std::string &getName() const { return Name; }
-  const std::string &getType() const { return Type; }
+  ScalarType getType() const { return Type; }
   int getSize() const { return Params.size(); }
   std::vector<std::unique_ptr<ParamAST>> &getParams() { return Params; }
   const std::vector<std::unique_ptr<ParamAST>> &getParams() const {
     return Params;
   }
   std::string to_string() const {
-    std::string result = Type + " " + Name + "(";
+    std::string result = std::string(scalarTypeName(Type)) + " " + Name + "(";
     for (size_t i = 0; i < Params.size(); ++i) {
       if (i != 0)
         result += ", ";
@@ -728,10 +710,6 @@ public:
   const ASTnode *getLeft() const { return Left.get(); }
   const ASTnode *getRight() const { return Right.get(); }
   const std::string &getOp() const { return Op; }
-  std::string to_string() const override {
-    return "Binary(" + Op + ", " + Left->to_string() + ", " +
-           Right->to_string() + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     std::string result = std::string(indent, ' ') + "Binary(" + Op + ")\n";
     result += Left->to_tree_string(indent + 2) + "\n";
@@ -754,23 +732,6 @@ public:
   BlockAST(std::vector<std::unique_ptr<VarDeclAST>> localDecls,
            std::vector<std::unique_ptr<ASTnode>> stmts)
       : LocalDecls(std::move(localDecls)), Stmts(std::move(stmts)) {}
-  std::string to_string() const override {
-    std::string result = "Block(";
-    bool first = true;
-    for (const auto &decl : LocalDecls) {
-      if (!first)
-        result += ", ";
-      result += decl->to_string();
-      first = false;
-    }
-    for (size_t i = 0; i < Stmts.size(); ++i) {
-      if (!first)
-        result += ", ";
-      result += Stmts[i]->to_string();
-      first = false;
-    }
-    return result + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     std::string result = std::string(indent, ' ') + "Block";
     bool hasChildren = !LocalDecls.empty() || !Stmts.empty();
@@ -809,10 +770,6 @@ public:
                   std::unique_ptr<BlockAST> Block)
       : Proto(std::move(Proto)), Block(std::move(Block)) {}
   const FunctionPrototypeAST *getPrototype() const { return Proto.get(); }
-  std::string to_string() const override {
-    return "Function(" + Proto->to_string() + ", " + Block->to_string() +
-           ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "Function(\n" +
            std::string(indent + 2, ' ') + Proto->to_string() + "\n" +
@@ -834,10 +791,6 @@ public:
   IfExprAST(std::unique_ptr<ASTnode> Cond, std::unique_ptr<ASTnode> Then,
             std::unique_ptr<ASTnode> Else)
       : Cond(std::move(Cond)), Then(std::move(Then)), Else(std::move(Else)) {}
-  std::string to_string() const override {
-    return "If(" + Cond->to_string() + ", " + Then->to_string() + ", " +
-           (Else ? Else->to_string() : "none") + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     std::string result = std::string(indent, ' ') + "If(\n" +
                          Cond->to_tree_string(indent + 2) + "\n" +
@@ -858,9 +811,6 @@ class WhileExprAST : public ASTnode {
 public:
   WhileExprAST(std::unique_ptr<ASTnode> cond, std::unique_ptr<ASTnode> body)
       : Cond(std::move(cond)), Body(std::move(body)) {}
-  std::string to_string() const override {
-    return "While(" + Cond->to_string() + ", " + Body->to_string() + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "While(\n" +
            Cond->to_tree_string(indent + 2) + "\n" +
@@ -879,9 +829,6 @@ class ReturnAST : public ASTnode {
 public:
   ReturnAST(std::unique_ptr<ASTnode> value) : Val(std::move(value)) {}
   ASTnode *getValue() { return Val.get(); }
-  std::string to_string() const override {
-    return Val ? "Return(" + Val->to_string() + ")" : "Return()";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     if (!Val)
       return std::string(indent, ' ') + "Return()";
@@ -906,12 +853,6 @@ public:
   const std::vector<std::unique_ptr<ASTnode>> &getArgs() const {
     return ArgsList; 
   } 
-  std::string to_string() const override {
-    std::string result = "Call(" + Callee;
-    for (const auto &arg : ArgsList)
-      result += ", " + arg->to_string();
-    return result + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     std::string result = std::string(indent, ' ') + "Call(" + Callee + ")";
     if (ArgsList.empty())
@@ -942,10 +883,6 @@ public:
     char getOperation() const { return Operation; }
     ASTnode *getOperand() { return Operand.get(); }
     const ASTnode *getOperand() const { return Operand.get(); }
-    std::string to_string() const override {
-      return "Unary(" + std::string(1, Operation) + ", " +
-             Operand->to_string() + ")";
-    }
     std::string to_tree_string(unsigned indent = 0) const override {
       return std::string(indent, ' ') + "Unary(" +
              std::string(1, Operation) + ")\n" +
@@ -968,10 +905,6 @@ public:
 
       const VariableASTnode *getTarget() const { return Target.get(); }
       const ASTnode *getValue() const { return AssignedValue.get(); }
-      std::string to_string() const override {
-        return "Assignment(" + Target->to_string() + ", " +
-               AssignedValue->to_string() + ")";
-      }
 
       VariableASTnode *getTarget() {
         return Target.get();
@@ -993,7 +926,6 @@ public:
 
 class EmptyStmtAST : public ASTnode {
 public:
-  std::string to_string() const override { return "EmptyStmt"; }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "EmptyStmt";
   }
@@ -1008,9 +940,6 @@ class ExternDeclAST : public DeclAST {
 public:
   explicit ExternDeclAST(std::unique_ptr<FunctionPrototypeAST> proto)
       : Proto(std::move(proto)) {}
-  std::string to_string() const override {
-    return "Extern(" + Proto->to_string() + ")";
-  }
   std::string to_tree_string(unsigned indent = 0) const override {
     return std::string(indent, ' ') + "Extern(\n" +
            std::string(indent + 2, ' ') + Proto->to_string() + "\n" +
@@ -1031,15 +960,6 @@ class ProgramAST : public ASTnode {
 public:
   void addDeclaration(std::unique_ptr<DeclAST> decl) {
     Decls.push_back(std::move(decl));
-  }
-  std::string to_string() const override {
-    std::string result = "Program(";
-    for (size_t i = 0; i < Decls.size(); ++i) {
-      if (i != 0)
-        result += ", ";
-      result += Decls[i]->to_string();
-    }
-    return result + ")";
   }
   std::string to_tree_string(unsigned indent = 0) const override {
     std::string result = std::string(indent, ' ') + "Program";
@@ -1094,14 +1014,13 @@ static std::unique_ptr<BlockAST> ParseBlock();
 static std::unique_ptr<ASTnode> ParseExper();
 static std::unique_ptr<ParamAST> ParseParam();
 static std::unique_ptr<VarDeclAST> ParseLocalDecl();
-static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime();
 
 // element ::= FLOAT_LIT
 // Parse a float literal into an AST node.
 static std::unique_ptr<ASTnode> ParseFloatNumberExpr() {
   auto Result = std::make_unique<FloatASTnode>(CurTok, CurTok.getFloatVal());
   getNextToken(); // consume the number
-  return std::move(Result);
+  return Result;
 }
 
 // element ::= INT_LIT
@@ -1114,7 +1033,7 @@ static std::unique_ptr<ASTnode> ParseIntNumberExpr() {
 
   auto Result = std::make_unique<IntASTnode>(CurTok, static_cast<int32_t>(magnitude));
   getNextToken(); // consume the number
-  return std::move(Result);
+  return Result;
 }
 
 // element ::= BOOL_LIT
@@ -1122,34 +1041,7 @@ static std::unique_ptr<ASTnode> ParseIntNumberExpr() {
 static std::unique_ptr<ASTnode> ParseBoolExpr() {
   auto Result = std::make_unique<BoolASTnode>(CurTok, CurTok.getBoolVal());
   getNextToken(); // consume the number
-  return std::move(Result);
-}
-
-// param_list_tail ::= "," param param_list_tail
-//                   |  ε
-// Parse the remaining parameters after the first one.
-static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
-  std::vector<std::unique_ptr<ParamAST>> param_list;
-
-  if (CurTok.type == COMMA) { // more parameters in list
-    getNextToken();
-
-    auto param = ParseParam();
-    if (param) {
-      param_list.push_back(std::move(param));
-      auto param_list_prime = ParseParamListPrime();
-      for (unsigned i = 0; i < param_list_prime.size(); i++) {
-        param_list.push_back(std::move(param_list_prime.at(i)));
-      }
-    }
-  } else if (CurTok.type == RPAR) { // FOLLOW(param_list_tail)
-    // expand by param_list_tail ::= ε
-    // do nothing
-  } else {
-    LogError(CurTok, "expected ',' or ')' in list of parameter declarations");
-  }
-
-  return param_list;
+  return Result;
 }
 
 // dim_one, dim_two and dim_three allow up to three literal dimensions.
@@ -1179,8 +1071,10 @@ static Dimensions ParseDimensions() {
 // param ::= var_type IDENT dim_one
 // Parse one parameter, including any fixed array dimensions.
 static std::unique_ptr<ParamAST> ParseParam() {
-
-  std::string Type = CurTok.lexeme; // keep track of the type of the param
+  if (!isVariableTypeToken(CurTok.type))
+    reportError(ErrKind::Syntax, CurTok,
+                "expected 'int', 'float', or 'bool' as parameter type");
+  const ScalarType type = scalarTypeFromToken(CurTok.type);
   getNextToken();
 
   if (CurTok.type != IDENT) {
@@ -1191,7 +1085,7 @@ static std::unique_ptr<ParamAST> ParseParam() {
   TOKEN name = CurTok;
   getNextToken();
   return std::make_unique<ParamAST>(
-      name.getIdentifierStr(), Type, ParseDimensions(),
+      name.getIdentifierStr(), type, ParseDimensions(),
       SourceLocation{name.lineNo, name.columnNo});
 }
 
@@ -1200,36 +1094,25 @@ static std::unique_ptr<ParamAST> ParseParam() {
 static std::vector<std::unique_ptr<ParamAST>> ParseParamList() {
   std::vector<std::unique_ptr<ParamAST>> param_list;
 
-  auto param = ParseParam();
-  if (param) {
-    param_list.push_back(std::move(param));
-    auto param_list_prime = ParseParamListPrime();
-    for (unsigned i = 0; i < param_list_prime.size(); i++) {
-      param_list.push_back(std::move(param_list_prime.at(i)));
-    }
+  param_list.push_back(ParseParam());
+  while (CurTok.type == COMMA) {
+    getNextToken();
+    param_list.push_back(ParseParam());
   }
+  if (CurTok.type != RPAR)
+    LogError(CurTok, "expected ',' or ')' in list of parameter declarations");
 
   return param_list;
 }
 
 // params ::= param_list
-//         |  ε
+//         | "void" | ε
 // Parse the parameter list, including the two zero-parameter forms.
 static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
-  std::vector<std::unique_ptr<ParamAST>> param_list;
+  if (isVariableTypeToken(CurTok.type)) // FIRST(param_list)
+    return ParseParamList();
 
-  std::string Type;
-  std::string Name = "";
-
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(param_list)
-
-    auto list = ParseParamList();
-    for (unsigned i = 0; i < list.size(); i++) {
-      param_list.push_back(std::move(list.at(i)));
-    }
-
-  } else if (CurTok.type == VOID_TOK) { // FIRST("void")
+  if (CurTok.type == VOID_TOK) { // FIRST("void")
     // void
     // check that the next token is a )
     getNextToken();
@@ -1247,7 +1130,7 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParams() {
        end of function declaration");
   }
 
-  return param_list;
+  return {};
 }
 
 static std::unique_ptr<ASTnode> ParseExper();
@@ -1740,6 +1623,17 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
     return LogError(CurTok, "expected (");
 }
 
+static bool startsExpressionStatement(int tokenType) {
+  return tokenType == NOT || tokenType == MINUS || tokenType == LPAR ||
+         tokenType == IDENT || tokenType == BOOL_LIT || tokenType == INT_LIT ||
+         tokenType == FLOAT_LIT || tokenType == SC;
+}
+
+static bool startsStatement(int tokenType) {
+  return startsExpressionStatement(tokenType) || tokenType == LBRA ||
+         tokenType == IF || tokenType == WHILE || tokenType == RETURN;
+}
+
 // stmt ::= expr_stmt
 //      |  block
 //      |  if_stmt
@@ -1748,10 +1642,7 @@ static std::unique_ptr<ASTnode> ParseWhileStmt() {
 // Select a statement parser from the current token.
 static std::unique_ptr<ASTnode> ParseStmt() {
 
-  if (CurTok.type == NOT || CurTok.type == MINUS ||
-      CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
-      CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT ||
-      CurTok.type == SC) { // FIRST(expr_stmt)
+  if (startsExpressionStatement(CurTok.type)) { // FIRST(expr_stmt)
     // expand by stmt ::= expr_stmt
     auto expr_stmt = ParseExperStmt();
     return expr_stmt;
@@ -1784,80 +1675,19 @@ static std::unique_ptr<ASTnode> ParseStmt() {
 }
 
 // stmt_list ::= stmt stmt_list_tail | ε
-// Parse the statements in a block, which may be empty.
+// The loop handles the repeated statements in stmt_list_tail.
 static std::vector<std::unique_ptr<ASTnode>> ParseStmtList() {
-  std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
+  std::vector<std::unique_ptr<ASTnode>> statements;
   if (CurTok.type == RBRA)
-    return stmt_list;
+    return statements;
 
-  auto stmt = ParseStmt();
-  if (stmt) {
-    stmt_list.push_back(std::move(stmt));
+  statements.push_back(ParseStmt());
+  while (CurTok.type != RBRA) {
+    if (!startsStatement(CurTok.type))
+      LogError(CurTok, "expected a statement or '}' in statement list");
+    statements.push_back(ParseStmt());
   }
-  auto stmt_list_prime = ParseStmtListPrime();
-  for (unsigned i = 0; i < stmt_list_prime.size(); i++) {
-    stmt_list.push_back(std::move(stmt_list_prime.at(i)));
-  }
-  return stmt_list;
-}
-
-// stmt_list_tail ::= stmt stmt_list_tail
-//                  |  ε
-// Parse the remaining statements up to the closing brace.
-static std::vector<std::unique_ptr<ASTnode>> ParseStmtListPrime() {
-  std::vector<std::unique_ptr<ASTnode>> stmt_list; // vector of statements
-  if (CurTok.type == NOT || CurTok.type == MINUS ||
-      CurTok.type == LPAR || CurTok.type == IDENT || CurTok.type == BOOL_LIT ||
-      CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT || CurTok.type == SC ||
-      CurTok.type == LBRA || CurTok.type == WHILE || CurTok.type == IF || 
-      CurTok.type == RETURN) { // FIRST(stmt)
-    // Expand stmt_list_tail with another statement.
-    auto stmt = ParseStmt();
-    if (stmt) {
-      stmt_list.push_back(std::move(stmt));
-    }
-    auto stmt_prime = ParseStmtListPrime();
-    for (auto &next_stmt : stmt_prime)
-      stmt_list.push_back(std::move(next_stmt));
-  } else if (CurTok.type == RBRA) { // FOLLOW(stmt_list_tail)
-    // do nothing
-  } else {
-    LogError(CurTok, "expected a statement or '}' in statement list");
-  }
-  return stmt_list;
-}
-
-// local_decls_tail ::= local_decl local_decls_tail
-//                    |  ε
-// Parse the remaining declarations at the start of a block.
-static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
-  std::vector<std::unique_ptr<VarDeclAST>>
-      local_decls_prime; // vector of local decls
-
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(local_decl)
-    auto local_decl = ParseLocalDecl();
-    if (local_decl) {
-      local_decls_prime.push_back(std::move(local_decl));
-    }
-    auto prime = ParseLocalDeclsPrime();
-    for (auto &decl : prime)
-      local_decls_prime.push_back(std::move(decl));
-
-  } else if (CurTok.type == MINUS || CurTok.type == NOT ||
-             CurTok.type == LPAR || CurTok.type == IDENT ||
-             CurTok.type == INT_LIT || CurTok.type == FLOAT_LIT ||
-             CurTok.type == BOOL_LIT || CurTok.type == SC ||
-             CurTok.type == LBRA || CurTok.type == IF || CurTok.type == WHILE ||
-             CurTok.type == RETURN || CurTok.type == RBRA) {
-    // do nothing;
-  } else {
-    LogError(
-        CurTok,
-        "expected local declaration, statement, or '}'\n");
-  }
-
-  return local_decls_prime;
+  return statements;
 }
 
 // local_decl ::= var_type IDENT dim_one ";"
@@ -1866,22 +1696,18 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
 //           |  "bool"
 // Parse a local scalar or array declaration.
 static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
-  TOKEN PrevTok;
-  std::string Type;
   std::string Name = "";
   std::unique_ptr<VarDeclAST> local_decl;
 
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(var_type)
-    PrevTok = CurTok;
+  if (isVariableTypeToken(CurTok.type)) { // FIRST(var_type)
+    const ScalarType type = scalarTypeFromToken(CurTok.type);
     getNextToken();
     if (CurTok.type == IDENT) {
-      Type = PrevTok.lexeme;
       Name = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, Name);
       TOKEN identifierToken = CurTok;
       getNextToken();
-      local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type,
+      local_decl = std::make_unique<VarDeclAST>(std::move(ident), type,
                                                 ParseDimensions());
       local_decl->setLoc(identifierToken);
       if (CurTok.type != SC) {
@@ -1900,34 +1726,18 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
 // local_decls ::= local_decl local_decls_tail | ε
 // Parse the optional local declaration list before the statements.
 static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
-  std::vector<std::unique_ptr<VarDeclAST>> local_decls; // vector of local decls
+  std::vector<std::unique_ptr<VarDeclAST>> declarations;
+  while (isVariableTypeToken(CurTok.type))
+    declarations.push_back(ParseLocalDecl());
 
-  if (CurTok.type == INT_TOK || CurTok.type == FLOAT_TOK ||
-      CurTok.type == BOOL_TOK) { // FIRST(local_decl)
-
-    auto local_decl = ParseLocalDecl();
-    if (local_decl) 
-      local_decls.push_back(std::move(local_decl));
-
-    auto local_decls_prime = ParseLocalDeclsPrime();
-    for (auto &decl : local_decls_prime)
-      local_decls.push_back(std::move(decl));
-
-  } else if (CurTok.type == MINUS || CurTok.type == NOT ||
-             CurTok.type == LPAR || CurTok.type == IDENT ||
-             CurTok.type == INT_LIT || CurTok.type == RETURN ||
-             CurTok.type == FLOAT_LIT || CurTok.type == BOOL_LIT ||
-             CurTok.type == COMMA || CurTok.type == LBRA || CurTok.type == IF ||
-             CurTok.type == WHILE || CurTok.type == SC ||
-             CurTok.type == RBRA) { 
-                                     // do nothing
-  } else {
-    LogError(
-        CurTok,
-        "expected local declaration, statement, or '}'");
+  if (!startsStatement(CurTok.type) && CurTok.type != RBRA) {
+    if (!declarations.empty()) {
+      LogError(CurTok, "expected local declaration, statement, or '}'\n");
+    } else if (CurTok.type != COMMA) {
+      LogError(CurTok, "expected local declaration, statement, or '}'");
+    }
   }
-
-  return local_decls;
+  return declarations;
 }
 
 // block ::= "{" local_decls stmt_list "}"
@@ -1976,7 +1786,8 @@ static std::unique_ptr<ASTnode> ParseDecl() {
         getNextToken();
         if (PrevTok.type != VOID_TOK) {
           auto node = std::make_unique<GlobVarDeclAST>(
-              std::move(ident), PrevTok.lexeme, std::move(sizes));
+              std::move(ident), scalarTypeFromToken(PrevTok.type),
+              std::move(sizes));
           node->setLoc(identifierToken);
           return node;
         } else
@@ -2005,7 +1816,7 @@ static std::unique_ptr<ASTnode> ParseDecl() {
 
 
         auto Proto = std::make_unique<FunctionPrototypeAST>(
-            IdName, PrevTok.lexeme, std::move(P));
+            IdName, scalarTypeFromToken(PrevTok.type), std::move(P));
         auto node = std::make_unique<FunctionDeclAST>(std::move(Proto),
                                                       std::move(B));
         node->setLoc(identifierToken);
@@ -2061,7 +1872,7 @@ static std::unique_ptr<FunctionPrototypeAST> ParseExtern() {
       getNextToken();
 
       auto prototype = std::make_unique<FunctionPrototypeAST>(
-          IdName, PrevTok.lexeme, std::move(params));
+          IdName, scalarTypeFromToken(PrevTok.type), std::move(params));
       return prototype;
     }
 
@@ -2116,21 +1927,10 @@ static std::unique_ptr<ProgramAST> parser() {
 //===----------------------------------------------------------------------===//
 
 // Decode a type name from the parsed declaration.
-static ScalarType scalarType(StringRef name) {
-  if (name == "bool")
-    return ScalarType::Bool;
-  if (name == "int")
-    return ScalarType::Int;
-  if (name == "float")
-    return ScalarType::Float;
-  assert(name == "void");
-  return ScalarType::Void;
-}
-
 // Build a declared type and validate array elements and size.
-static MiniCType objectType(StringRef name, const Dimensions &shape,
+static MiniCType objectType(ScalarType scalar, const Dimensions &shape,
                             SourceLocation loc, bool arrayParameter = false) {
-  MiniCType type{scalarType(name), shape};
+  MiniCType type{scalar, shape};
   if (!type.isArray())
     return type;
   if (type.Scalar != ScalarType::Int && type.Scalar != ScalarType::Float)
@@ -2153,6 +1953,10 @@ static MiniCType objectType(StringRef name, const Dimensions &shape,
   return type;
 }
 
+static std::string describeType(const MiniCType &type) {
+  return scalarTypeName(type.Scalar) + formatDimensions(type.Shape);
+}
+
 // Require a valid implicit conversion to the destination type.
 static void requireWidening(MiniCType source, MiniCType target,
                             const std::string &description,
@@ -2161,8 +1965,8 @@ static void requireWidening(MiniCType source, MiniCType target,
   if (!source.isNumeric() || !target.isNumeric() ||
       source.Scalar > target.Scalar)
     reportError(ErrKind::Type, loc,
-                "cannot convert value in " + description +
-                    " (narrowing or invalid)");
+                "cannot convert " + describeType(source) + " to " +
+                    describeType(target) + " in " + description);
 }
 
 // Require a scalar value that can be tested for truth.
@@ -2227,7 +2031,7 @@ public:
   void declareFunction(const FunctionPrototypeAST &prototype, bool definition,
                        SourceLocation loc) {
     SemanticSymbol signature{
-        {scalarType(prototype.getType()), {}}, true, definition, {}};
+        {prototype.getType(), {}}, true, definition, {}};
     // Parameter names must be unique even for an extern with no body scope.
     std::set<std::string> parameterNames;
     for (const auto &param : prototype.getParams()) {
@@ -2280,13 +2084,13 @@ MiniCType ExternDeclAST::check(SemanticContext &context) {
 // Register the signature, then check the body with parameters in scope.
 MiniCType FunctionDeclAST::check(SemanticContext &context) {
   context.declareFunction(*Proto, true, Loc);
-  context.ReturnType = scalarType(Proto->getType());
+  context.ReturnType = Proto->getType();
   // Parameters and the function body's outer declarations share a scope.
   context.enterScope();
   for (const auto &param : Proto->getParams())
     context.declareObject(
         param->getName(),
-        {scalarType(param->getType()), param->getDimensions()},
+        {param->getType(), param->getDimensions()},
         param->getLocation());
   Block->checkInCurrentScope(context);
   context.leaveScope();
@@ -2366,8 +2170,10 @@ MiniCType VariableASTnode::checkAddress(SemanticContext &context) {
   if (Indices.size() > type.Shape.size())
     reportError(ErrKind::Type, Loc, "too many indices for '" + Name + "'");
   for (const auto &index : Indices) {
-    if (!(index->check(context) == MiniCType{ScalarType::Int, {}}))
-      reportError(ErrKind::Type, Loc, "array index must have type int");
+    auto indexType = index->check(context);
+    if (!(indexType == MiniCType{ScalarType::Int, {}}))
+      reportError(ErrKind::Type, index->Loc,
+                  "array index must have type int, got " + describeType(indexType));
   }
   // Each index consumes one dimension. A partial access can still denote a row.
   type.Shape.erase(type.Shape.begin(), type.Shape.begin() + Indices.size());
@@ -2497,13 +2303,8 @@ static Type *getLLVMType(ScalarType type) {
   llvm_unreachable("unknown MiniC type");
 }
 
-// Resolve a scalar type name to its LLVM representation.
-static Type *getLLVMType(StringRef type) {
-  return getLLVMType(scalarType(type));
-}
-
 // Build nested LLVM array types from the innermost dimension outward.
-static Type *getObjectType(const std::string &type, const Dimensions &sizes,
+static Type *getObjectType(ScalarType type, const Dimensions &sizes,
                            bool arrayParameter = false) {
   Type *objectType = getLLVMType(type);
   // An array parameter points to an element of its outermost dimension.
@@ -2592,7 +2393,7 @@ static Value *codegenCondition(Value *value) {
 // Emit an i32 constant for an integer literal.
 Value *IntASTnode::codegen() {
   return ConstantInt::get(
-    getLLVMType("int"),
+    getLLVMType(ScalarType::Int),
     Val, 
     true
   );
@@ -2601,14 +2402,14 @@ Value *IntASTnode::codegen() {
 // Emit a single-precision constant for a float literal.
 Value *FloatASTnode::codegen() {
   return ConstantFP::get(
-    getLLVMType("float"),
+    getLLVMType(ScalarType::Float),
     Val
   );
 }
 
 // Emit an i1 constant for a bool literal.
 Value *BoolASTnode::codegen() {
-  return ConstantInt::get(getLLVMType("bool"), Bool ? 1 : 0);
+  return ConstantInt::get(getLLVMType(ScalarType::Bool), Bool ? 1 : 0);
 }
 
 // Find a variable's address or compute the address of its indexed element.
@@ -3017,7 +2818,7 @@ int main(int argc, char **argv) {
       return 1;
     }
   } else {
-    std::cout << "Usage: ./code InputFile\n";
+    std::cout << "Usage: mccomp input.c\n";
     return 1;
   }
 
