@@ -5,19 +5,21 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TESTS_DIR="$ROOT_DIR/tests"
 
-LLVM_INSTALL_PATH=/modules/cs325/llvm-23.1.0
+LLVM_INSTALL_PATH=${LLVM_INSTALL_PATH:-/modules/cs325/llvm-23.1.0}
 
 if ! command -v module >/dev/null 2>&1 && [ -f /etc/profile.d/modules.sh ]; then
   source /etc/profile.d/modules.sh
 fi
 
-if command -v module >/dev/null 2>&1; then
-  module load GCC/13.3.0
+if [ -x "$LLVM_INSTALL_PATH/bin/clang++" ]; then
+  if command -v module >/dev/null 2>&1; then
+    module load GCC/13.3.0
+  fi
+  export PATH="$LLVM_INSTALL_PATH/bin:$PATH"
+  export LD_LIBRARY_PATH="$LLVM_INSTALL_PATH/lib:${LD_LIBRARY_PATH:-}"
 fi
 
-export PATH=$LLVM_INSTALL_PATH/bin:$PATH
-export LD_LIBRARY_PATH=$LLVM_INSTALL_PATH/lib:$LD_LIBRARY_PATH
-CLANG=$LLVM_INSTALL_PATH/bin/clang++
+CLANG=clang++
 
 COMPILE_ONLY=0
 for arg in "$@"; do

@@ -59,6 +59,8 @@ enum TOKEN_TYPE {
   // delimiters
   LBRA = int('{'),  // left brace
   RBRA = int('}'),  // right brace
+  LSQUARE = int('['),
+  RSQUARE = int(']'),
   LPAR = int('('),  // left parenthesis
   LBOX = int('['),  // left bracket
   RBOX = int(']'),  // right bracket
@@ -122,7 +124,6 @@ public:
   int lineNo;
   int columnNo;
   const std::string getIdentifierStr() const;
-  const int getIntVal() const;
   const float getFloatVal() const;
   const bool getBoolVal() const;
 };
@@ -137,15 +138,6 @@ const std::string TOKEN::getIdentifierStr() const {
     exit(2);
   }
   return lexeme;
-}
-
-const int TOKEN::getIntVal() const {
-  if (type != INT_LIT) {
-    fprintf(stderr, "%d:%d Error: %s\n", lineNo, columnNo,
-            "getIntVal called on non-INT_LIT token");
-    exit(2);
-  }
-  return strtod(lexeme.c_str(), nullptr);
 }
 
 const float TOKEN::getFloatVal() const {
@@ -307,7 +299,9 @@ static TOKEN gettok() {
         columnNo++;
       } while (isdigit(LastChar));
 
-      //   FloatVal = strtof(NumStr.c_str(), nullptr);
+      if (NumStr.size() == 1)
+        reportError(ErrKind::Lexical, returnTok(NumStr, INVALID),
+                    "expected a digit after '.'");
       return returnTok(NumStr, FLOAT_LIT);
     } else {
       do { // Start of Number: [0-9]+
@@ -326,7 +320,6 @@ static TOKEN gettok() {
         // FloatVal = strtof(NumStr.c_str(), nullptr);
         return returnTok(NumStr, FLOAT_LIT);
       } else { // Integer : [0-9]+
-        // IntVal = strtod(NumStr.c_str(), nullptr);
         return returnTok(NumStr, INT_LIT);
       }
     }
@@ -414,7 +407,7 @@ static TOKEN gettok() {
   }
 
   if (LastChar == '+' || LastChar == '-' || LastChar == '*' ||
-      LastChar == '%') {
+      LastChar == '%' || LastChar == LSQUARE || LastChar == RSQUARE) {
     int ThisChar = LastChar;
     LastChar = getc(pFile);
     columnNo++;
@@ -532,44 +525,83 @@ public:
   Value *codegen() override; 
 };
 
-/// VariableASTnode - Class for referencing a variable (i.e. identifier), like
-/// "a".
+struct Storage {
+  Value *Address;
+  // A declared object's type, or the pointee type for an array parameter.
+  Type *StoredType;
+  bool IsArrayParameter = false;
+};
+
+/// A named variable, optionally followed by array subscripts.
 enum IDENT_TYPE { IDENTIFIER = 0 };
+
 class VariableASTnode : public ASTnode {
 protected:
   TOKEN Tok;
   std::string Name;
   IDENT_TYPE VarType;
+  std::vector<std::unique_ptr<ASTnode>> Indices;
 
 public:
-  VariableASTnode(TOKEN tok, const std::string &Name)
-      : Tok(tok), Name(Name), VarType(IDENT_TYPE::IDENTIFIER) {}
+  VariableASTnode(TOKEN tok, const std::string &name,
+                  std::vector<std::unique_ptr<ASTnode>> indices = {})
+      : Tok(tok), Name(name), VarType(IDENT_TYPE::IDENTIFIER),
+        Indices(std::move(indices)) {
+    setLoc(tok);
+  }
+  Storage codegenAddress();
+  Value *codegenArrayArgument(Type *expectedElementType);
   const std::string &getName() const { return Name; }
   const std::string &getType() const { return Tok.lexeme; }
   const IDENT_TYPE getVarType() const { return VarType; }
   VariableASTnode *asVariable() override { return this; }
   std::string to_string() const override {
-    return "Variable(" + Name + ")";
+    if (Indices.empty())
+      return "Variable(" + Name + ")";
+    std::string result = "ArrayAccess(" + Name;
+    for (const auto &index : Indices)
+      result += ", " + index->to_string();
+    return result + ")";
   }
   std::string to_tree_string(unsigned indent = 0) const override {
-    return std::string(indent, ' ') + "Variable(" + Name + ")";
+    std::string padding(indent, ' ');
+    if (Indices.empty())
+      return padding + to_string();
+
+    std::string result = padding + "ArrayAccess(" + Name;
+    for (const auto &index : Indices)
+      result += "\n" + padding + "  Index:\n" +
+                index->to_tree_string(indent + 4);
+    return result + "\n" + padding + ")";
   }
 
   Value *codegen() override; 
 };
 
+using Dimensions = std::vector<uint64_t>;
+
+static std::string formatDimensions(const Dimensions &dimensions) {
+  std::string result;
+  for (uint64_t size : dimensions)
+    result += "[" + std::to_string(size) + "]";
+  return result;
+}
+
 /// ParamAST - Class for a parameter declaration
 class ParamAST {
   std::string Name;
   std::string Type;
+  Dimensions Sizes;
 
 public:
-  ParamAST(const std::string &name, const std::string &type)
-      : Name(name), Type(type) {}
+  ParamAST(const std::string &name, const std::string &type,
+           Dimensions sizes)
+      : Name(name), Type(type), Sizes(std::move(sizes)) {}
   const std::string &getName() const { return Name; }
+  const Dimensions &getDimensions() const { return Sizes; }
   const std::string &getType() const { return Type; }
   std::string to_string() const {
-    return Type + " " + Name;
+    return Type + " " + Name + formatDimensions(Sizes);
   }
 };
 
@@ -587,19 +619,19 @@ public:
 class VarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
   std::string Type;
+  Dimensions Sizes;
 
 public:
-  VarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type)
-      : Var(std::move(var)), Type(type) {}
+  VarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type,
+             Dimensions sizes)
+      : Var(std::move(var)), Type(type), Sizes(std::move(sizes)) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
   std::string to_string() const override {
-    return "LocalDecl(" + Type + " " + getName() + ")";
+    return "LocalDecl(" + Type + " " + getName() +
+           formatDimensions(Sizes) + ")";
   }
-  std::string to_tree_string(unsigned indent = 0) const override {
-    return std::string(indent, ' ') + "LocalDecl(" + Type + " " + getName() +
-           ")";
-  }
+
   Value *codegen() override; 
 };
 
@@ -607,19 +639,18 @@ public:
 class GlobVarDeclAST : public DeclAST {
   std::unique_ptr<VariableASTnode> Var;
   std::string Type;
+  Dimensions Sizes;
 
 public:
-  GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type)
-      : Var(std::move(var)), Type(type) {}
+  GlobVarDeclAST(std::unique_ptr<VariableASTnode> var, const std::string &type,
+                 Dimensions sizes)
+      : Var(std::move(var)), Type(type), Sizes(std::move(sizes)) {}
   const std::string &getType() const { return Type; }
   const std::string &getName() const { return Var->getName(); }
   void generateGlobalCodegen() override { codegen(); }
   std::string to_string() const override {
-    return "GlobalDecl(" + Type + " " + getName() + ")";
-  }
-  std::string to_tree_string(unsigned indent = 0) const override {
-    return std::string(indent, ' ') + "GlobalDecl(" + Type + " " + getName() +
-           ")";
+    return "GlobalDecl(" + Type + " " + getName() +
+           formatDimensions(Sizes) + ")";
   }
 
   Value *codegen() override; 
@@ -1025,7 +1056,12 @@ static std::unique_ptr<ASTnode> ParseFloatNumberExpr() {
 
 // element ::= INT_LIT
 static std::unique_ptr<ASTnode> ParseIntNumberExpr() {
-  auto Result = std::make_unique<IntASTnode>(CurTok, CurTok.getIntVal());
+  uint64_t magnitude;
+  if (StringRef(CurTok.lexeme).getAsInteger(10, magnitude) ||
+      magnitude > INT32_MAX)
+    reportError(ErrKind::Lexical, CurTok, "integer literal out of range for int");
+
+  auto Result = std::make_unique<IntASTnode>(CurTok, static_cast<int32_t>(magnitude));
   getNextToken(); // consume the number
   return std::move(Result);
 }
@@ -1063,7 +1099,31 @@ static std::vector<std::unique_ptr<ParamAST>> ParseParamListPrime() {
   return param_list;
 }
 
-// param ::= var_type IDENT
+// dim_one, dim_two and dim_three allow up to three literal dimensions.
+static Dimensions ParseDimensions() {
+  Dimensions sizes;
+  while (CurTok.type == LSQUARE) {
+    if (sizes.size() == 3)
+      LogError(CurTok, "arrays support at most three dimensions");
+    getNextToken();
+    if (CurTok.type != INT_LIT)
+      LogError(CurTok, "expected integer literal for array dimension");
+
+    uint64_t size;
+    if (StringRef(CurTok.lexeme).getAsInteger(10, size) ||
+        size == 0 || size > INT32_MAX)
+      LogError(CurTok, "array dimension must be a positive int");
+    sizes.push_back(size);
+
+    getNextToken();
+    if (CurTok.type != RSQUARE)
+      LogError(CurTok, "expected ']' after array dimension");
+    getNextToken();
+  }
+  return sizes;
+}
+
+// param ::= var_type IDENT dim_one
 static std::unique_ptr<ParamAST> ParseParam() {
 
   std::string Type = CurTok.lexeme; // keep track of the type of the param
@@ -1076,7 +1136,7 @@ static std::unique_ptr<ParamAST> ParseParam() {
 
   std::string Name = CurTok.getIdentifierStr();
   getNextToken(); // eat "IDENT"
-  return std::make_unique<ParamAST>(Name, Type);
+  return std::make_unique<ParamAST>(Name, Type, ParseDimensions());
 }
 
 // param_list ::= param param_list_prime
@@ -1138,7 +1198,8 @@ static std::vector<std::unique_ptr<ASTnode>> ParseArgList();
 
 static bool isExpressionTerminator(int tokenType) {
   return tokenType == RPAR || tokenType == SC || tokenType == COMMA ||
-         tokenType == RBRA || tokenType == ASSIGN || tokenType == EOF_TOK;
+         tokenType == RBRA || tokenType == RSQUARE || tokenType == ASSIGN ||
+         tokenType == EOF_TOK;
 }
 
 // primary_expr ::= "(" expr ")"
@@ -1179,7 +1240,18 @@ static std::unique_ptr<ASTnode> ParsePrimaryExpr() {
           return node;
         }
 
-        return std::make_unique<VariableASTnode>(identifierToken, name); 
+        std::vector<std::unique_ptr<ASTnode>> indices;
+        while (CurTok.type == LSQUARE) {
+          if (indices.size() == 3)
+            return LogError(CurTok, "array access supports at most three indices");
+          getNextToken();
+          indices.push_back(ParseExper());
+          if (CurTok.type != RSQUARE)
+            return LogError(CurTok, "expected ']' after array index");
+          getNextToken();
+        }
+        return std::make_unique<VariableASTnode>(identifierToken, name,
+                                                 std::move(indices));
     }
     if (CurTok.type == INT_LIT) {
         return ParseIntNumberExpr();
@@ -1202,6 +1274,19 @@ static std::unique_ptr<ASTnode> ParseUnaryExpr() {
         TOKEN opToken = CurTok;
         char op = CurTok.type == MINUS ? '-' : '!';
         getNextToken(); 
+        if (op == '-' && CurTok.type == INT_LIT) {
+            uint64_t magnitude;
+            // The signed minimum has no representable positive counterpart.
+            if (!StringRef(CurTok.lexeme).getAsInteger(10, magnitude) &&
+                magnitude == uint64_t{INT32_MAX} + 1) {
+                TOKEN literal = CurTok;
+                literal.lexeme.insert(0, "-");
+                getNextToken();
+                auto node = std::make_unique<IntASTnode>(literal, INT32_MIN);
+                node->setLoc(opToken);
+                return node;
+            }
+        }
         auto operand = ParseUnaryExpr(); 
         auto node = std::make_unique<UnaryExprAST>(op, std::move(operand));
         node->setLoc(opToken);
@@ -1704,7 +1789,7 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDeclsPrime() {
   return local_decls_prime;
 }
 
-// local_decl ::= var_type IDENT ";"
+// local_decl ::= var_type IDENT dim_one ";"
 // var_type ::= "int"
 //           |  "float"
 //           |  "bool"
@@ -1722,10 +1807,11 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl() {
       Type = PrevTok.lexeme;
       Name = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, Name);
-      local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type);
-      local_decl->setLoc(CurTok);
-
+      TOKEN identifierToken = CurTok;
       getNextToken(); // eat 'IDENT'
+      local_decl = std::make_unique<VarDeclAST>(std::move(ident), Type,
+                                                ParseDimensions());
+      local_decl->setLoc(identifierToken);
       if (CurTok.type != SC) {
         LogError(CurTok, "Expected ';' to end local variable declaration");
         return nullptr;
@@ -1809,12 +1895,14 @@ static std::unique_ptr<ASTnode> ParseDecl() {
       IdName = CurTok.getIdentifierStr(); // save the identifier name
       auto ident = std::make_unique<VariableASTnode>(CurTok, IdName);
       getNextToken(); // eat the IDENT
-      if (CurTok.type ==
-          SC) {         // found ';' then this is a global variable declaration.
-        getNextToken(); // eat ;
+      if (CurTok.type == SC || CurTok.type == LSQUARE) {
+        auto sizes = ParseDimensions();
+        if (CurTok.type != SC)
+          return LogError(CurTok, "expected ';' after global declaration");
+        getNextToken();
         if (PrevTok.type != VOID_TOK) {
-          auto node = std::make_unique<GlobVarDeclAST>(std::move(ident),
-                                                       PrevTok.lexeme);
+          auto node = std::make_unique<GlobVarDeclAST>(
+              std::move(ident), PrevTok.lexeme, std::move(sizes));
           node->setLoc(identifierToken);
           return node;
         } else
@@ -1956,14 +2044,16 @@ static LLVMContext TheContext;
 static IRBuilder<> Builder(TheContext);
 static std::unique_ptr<Module> TheModule;
 
-// Synmbol table for all functions 
-static std::map<std::string, Function*> NamedFunctions; 
+// Symbol table for all functions
+static std::map<std::string, Function*> NamedFunctions;
+// The pointee type of each array parameter, or null for a scalar parameter.
+static std::map<Function *, std::vector<Type *>> ArrayParameterTypes;
 
 // Global variables 
-static std::map<std::string, GlobalVariable*> GlobalNamedValues; 
+static std::map<std::string, Storage> GlobalNamedValues;
 
 // Local variables - one map per active scope
-static std::vector<std::map<std::string, AllocaInst*>> LocalScopes; 
+static std::vector<std::map<std::string, Storage>> LocalScopes;
 static BasicBlock *CurrentFunctionEntry = nullptr;
 
 // Useful codegen helper methods. 
@@ -1993,13 +2083,30 @@ static Type *getLLVMType(const std::string &type) {
   CodegenError("unknown MiniC type '" + type + "'");
 }
 
+static Type *getObjectType(const std::string &type, const Dimensions &sizes,
+                           bool arrayParameter = false) {
+  Type *objectType = getLLVMType(type);
+  // An array parameter points to an element of its outermost dimension.
+  size_t firstDimension = arrayParameter ? 1 : 0;
+  for (size_t i = sizes.size(); i > firstDimension; --i)
+    objectType = ArrayType::get(objectType, sizes[i - 1]);
+  return objectType;
+}
+
 static Function *declareFunction(const FunctionPrototypeAST &prototype,
                                  SourceLocation location) {
   const std::string &name = prototype.getName();
   std::vector<Type *> parameterTypes;
 
-  for (const auto &param : prototype.getParams())
-    parameterTypes.push_back(getLLVMType(param->getType()));
+  std::vector<Type *> arrayParameterTypes;
+  for (const auto &param : prototype.getParams()) {
+    bool isArray = !param->getDimensions().empty();
+    parameterTypes.push_back(isArray ? PointerType::getUnqual(TheContext)
+                                     : getLLVMType(param->getType()));
+    arrayParameterTypes.push_back(
+        isArray ? getObjectType(param->getType(), param->getDimensions(), true)
+                : nullptr);
+  }
 
   FunctionType *functionType =
       FunctionType::get(getLLVMType(prototype.getType()),
@@ -2007,7 +2114,8 @@ static Function *declareFunction(const FunctionPrototypeAST &prototype,
 
   auto existing = NamedFunctions.find(name);
   if (existing != NamedFunctions.end()) {
-    if (existing->second->getFunctionType() != functionType)
+    if (existing->second->getFunctionType() != functionType ||
+        ArrayParameterTypes.at(existing->second) != arrayParameterTypes)
       CodegenError(ErrKind::Type, location,
                    "conflicting declarations for function '" + name + "'");
 
@@ -2021,14 +2129,15 @@ static Function *declareFunction(const FunctionPrototypeAST &prototype,
       TheModule.get());
 
   NamedFunctions[name] = function;
+  ArrayParameterTypes.emplace(function, std::move(arrayParameterTypes));
   return function;
 }
 
-static AllocaInst *lookupLocal(const std::string &name) {
+static const Storage *lookupLocal(const std::string &name) {
   for (auto scope = LocalScopes.rbegin(); scope != LocalScopes.rend(); ++scope) {
     auto it = scope->find(name); 
     if (it != scope->end())
-      return it->second;
+      return &it->second;
   }
   return nullptr; 
 }
@@ -2116,28 +2225,65 @@ Value *BoolASTnode::codegen() {
   return ConstantInt::get(getLLVMType("bool"), Bool ? 1 : 0);
 }
 
+Storage VariableASTnode::codegenAddress() {
+  const Storage *storage = lookupLocal(Name);
+  if (!storage) {
+    auto global = GlobalNamedValues.find(Name);
+    if (global == GlobalNamedValues.end())
+      CodegenError(ErrKind::Scope, Loc,
+                   "use of undeclared variable '" + Name + "'");
+    storage = &global->second;
+  }
+  if (Indices.empty())
+    return *storage;
+
+  std::vector<Value *> indices;
+  if (!storage->IsArrayParameter)
+    indices.push_back(Builder.getInt32(0));
+
+  Type *elementType = storage->StoredType;
+  for (size_t i = 0; i < Indices.size(); ++i) {
+    if (i != 0 || !storage->IsArrayParameter) {
+      auto *array = dyn_cast<ArrayType>(elementType);
+      if (!array)
+        CodegenError(ErrKind::Type, Loc, "too many indices for '" + Name + "'");
+      elementType = array->getElementType();
+    }
+
+    Value *index = Indices[i]->codegen();
+    if (!index || !index->getType()->isIntegerTy(32))
+      CodegenError(ErrKind::Type, Loc, "array index must have type int");
+    indices.push_back(index);
+  }
+
+  Value *address = Builder.CreateGEP(storage->StoredType, storage->Address,
+                                     indices, Name + ".element");
+  return {address, elementType};
+}
+
 Value *VariableASTnode::codegen() {
-  if (AllocaInst *local = lookupLocal(Name)) {
-    return Builder.CreateLoad(
-      local->getAllocatedType(),
-      local, 
-      Name + ".value"
-    ); 
-  }
+  Storage storage = codegenAddress();
+  if (storage.IsArrayParameter || storage.StoredType->isArrayTy())
+    CodegenError(ErrKind::Type, Loc,
+                 "array '" + Name + "' requires an index for each dimension");
+  return Builder.CreateLoad(storage.StoredType, storage.Address, Name + ".value");
+}
 
-  auto global = GlobalNamedValues.find(Name); 
-  if (global != GlobalNamedValues.end()) {
-    GlobalVariable *variable = global->second; 
+Value *VariableASTnode::codegenArrayArgument(Type *expectedElementType) {
+  Storage storage = codegenAddress();
+  auto *arrayType = dyn_cast<ArrayType>(storage.StoredType);
+  Type *elementType = storage.IsArrayParameter
+                          ? storage.StoredType
+                          : (arrayType ? arrayType->getElementType() : nullptr);
+  if (elementType != expectedElementType)
+    CodegenError(ErrKind::Type, Loc,
+                 "incompatible array element type or shape for '" + Name + "'");
 
-    return Builder.CreateLoad(
-      variable->getValueType(), 
-      variable, 
-      Name + ".value"
-    );
-  }
+  if (storage.IsArrayParameter)
+    return storage.Address;
 
-  CodegenError(ErrKind::Scope, {Tok.lineNo, Tok.columnNo},
-               "use of undeclared variable '" + Name + "'");
+  Value *indices[] = {Builder.getInt32(0), Builder.getInt32(0)};
+  return Builder.CreateGEP(arrayType, storage.Address, indices, Name + ".data");
 }
 
 Value *VarDeclAST::codegen() {
@@ -2157,10 +2303,13 @@ Value *VarDeclAST::codegen() {
     IRBuilder<> entryBuilder(CurrentFunctionEntry);
     entryBuilder.SetInsertPoint(CurrentFunctionEntry,
                                 CurrentFunctionEntry->begin());
-    AllocaInst *allocation = entryBuilder.CreateAlloca(
-        getLLVMType(Type), nullptr, getName());
+    llvm::Type *objectType = getObjectType(Type, Sizes);
+    AllocaInst *allocation =
+        entryBuilder.CreateAlloca(objectType, nullptr, getName());
+    if (objectType->isArrayTy())
+      Builder.CreateStore(Constant::getNullValue(objectType), allocation);
 
-    currentScope[getName()] = allocation; 
+    currentScope[getName()] = {allocation, objectType};
 
     return allocation;
 }
@@ -2171,7 +2320,7 @@ Value *GlobVarDeclAST::codegen() {
                  "identifier '" + getName() +
                      "' is already declared in this scope");
 
-  llvm::Type *llvmType = getLLVMType(Type);
+  llvm::Type *llvmType = getObjectType(Type, Sizes);
 
   auto *global = new GlobalVariable(
     *TheModule, 
@@ -2182,7 +2331,7 @@ Value *GlobVarDeclAST::codegen() {
     getName()
   ); 
 
-  GlobalNamedValues[getName()] = global; 
+  GlobalNamedValues[getName()] = {global, llvmType};
 
   return global;
 }
@@ -2349,17 +2498,22 @@ Value *FunctionDeclAST::codegen() {
 
   unsigned index = 0;
   for (Argument &argument : function->args()) {
-    const auto &parameter = Proto->getParams().at(index++);
+    const auto &parameter = Proto->getParams().at(index);
+    Type *elementType = ArrayParameterTypes.at(function).at(index++);
     if (LocalScopes.back().find(parameter->getName()) !=
         LocalScopes.back().end())
       CodegenError(ErrKind::Scope, Loc,
                    "identifier '" + parameter->getName() +
                        "' is already declared in this scope");
 
-    AllocaInst *allocation = Builder.CreateAlloca(
-        argument.getType(), nullptr, parameter->getName());
-    Builder.CreateStore(&argument, allocation);
-    LocalScopes.back()[parameter->getName()] = allocation;
+    if (elementType) {
+      LocalScopes.back()[parameter->getName()] = {&argument, elementType, true};
+    } else {
+      AllocaInst *allocation = Builder.CreateAlloca(
+          argument.getType(), nullptr, parameter->getName());
+      Builder.CreateStore(&argument, allocation);
+      LocalScopes.back()[parameter->getName()] = {allocation, argument.getType()};
+    }
   }
 
   Block->codegenInCurrentScope();
@@ -2368,11 +2522,12 @@ Value *FunctionDeclAST::codegen() {
     Type *returnType = function->getReturnType();
     if (returnType->isVoidTy()) {
       Builder.CreateRetVoid();
+    } else if (Proto->getName() == "main" && returnType->isIntegerTy(32)) {
+      Builder.CreateRet(Builder.getInt32(0));
     } else {
-      fprintf(stderr,
-              "warning: control may reach end of non-void function '%s'\n",
-              Proto->getName().c_str());
-      Builder.CreateRet(Constant::getNullValue(returnType));
+      CodegenError(ErrKind::Type, Loc,
+                   "control may reach end of non-void function '" +
+                       Proto->getName() + "' without returning a value");
     }
   }
 
@@ -2394,8 +2549,8 @@ Value *IfExprAST::codegen() {
   Value *conditionValue = Cond->codegen();
   if (!conditionValue)
     CodegenError(ErrKind::Type, Loc, "failed to generate if condition");
-  Builder.CreateCondBr(codegenCondition(conditionValue, Loc), thenBlock,
-                       elseBlock);
+  Value *condition = codegenCondition(conditionValue, Loc);
+  Builder.CreateCondBr(condition, thenBlock, elseBlock);
 
   Builder.SetInsertPoint(thenBlock);
   Then->codegen();
@@ -2411,12 +2566,11 @@ Value *IfExprAST::codegen() {
   if (!elseTerminated)
     Builder.CreateBr(mergeBlock);
 
-  if (thenTerminated && elseTerminated) {
-    Builder.SetInsertPoint(mergeBlock);
+  Builder.SetInsertPoint(mergeBlock);
+  auto *constant = dyn_cast<ConstantInt>(condition);
+  if ((thenTerminated && elseTerminated) ||
+      (constant && (constant->isOne() ? thenTerminated : elseTerminated)))
     Builder.CreateUnreachable();
-  } else {
-    Builder.SetInsertPoint(mergeBlock);
-  }
 
   return nullptr;
 }
@@ -2490,6 +2644,11 @@ Value *ReturnAST::codegen() {
 }
 
 Value *ArgsAST::codegen() {
+  if (lookupLocal(Callee) ||
+      GlobalNamedValues.find(Callee) != GlobalNamedValues.end())
+    CodegenError(ErrKind::Type, Loc,
+                 "cannot call variable '" + Callee + "'");
+
   auto functionIt = NamedFunctions.find(Callee);
 
   if (functionIt == NamedFunctions.end())
@@ -2508,7 +2667,17 @@ Value *ArgsAST::codegen() {
 
   std::vector<Value *> arguments;
 
+  const auto &arrayParameterTypes = ArrayParameterTypes.at(function);
   for (size_t i = 0; i < ArgsList.size(); ++i) {
+    if (Type *elementType = arrayParameterTypes[i]) {
+      auto *variable = ArgsList[i]->asVariable();
+      if (!variable)
+        CodegenError(ErrKind::Type, Loc,
+                     "expected array argument to '" + Callee + "'");
+      arguments.push_back(variable->codegenArrayArgument(elementType));
+      continue;
+    }
+
     Value *argument = ArgsList[i]->codegen();
 
     if (!argument)
@@ -2578,37 +2747,19 @@ Value *UnaryExprAST::codegen() {
 Value *AssignmentAST::codegen() {
   const std::string &name = getTarget()->getName();
 
-  AllocaInst *local = lookupLocal(name); 
-  GlobalVariable *global = nullptr; 
-
-  Type *targetType = nullptr; 
-  Value *storage = nullptr;
-
-  if (local) {
-    storage = local; 
-    targetType = local->getAllocatedType();
-  } else {
-    auto globalNamedValue = GlobalNamedValues.find(name); 
-
-    if (globalNamedValue != GlobalNamedValues.end()) {
-      global = globalNamedValue->second; 
-      storage = global; 
-      targetType = global->getValueType();
-    }
-  }
-
-  if (!storage)
-    CodegenError(ErrKind::Scope, Loc,
-                 "use of undeclared variable '" + name + "'");
+  Storage target = getTarget()->codegenAddress();
+  if (target.IsArrayParameter || target.StoredType->isArrayTy())
+    CodegenError(ErrKind::Type, Loc,
+                 "assignment to array '" + name + "' requires a scalar element");
 
   Value *value = getValue()->codegen();
 
   if (!value) 
     CodegenError(ErrKind::Type, Loc, "failed to generate assignment value");
 
-  value = widenTo(value, targetType, "assignment to '" + name + "'", Loc);
+  value = widenTo(value, target.StoredType, "assignment to '" + name + "'", Loc);
 
-  Builder.CreateStore(value, storage); 
+  Builder.CreateStore(value, target.Address);
 
   return value;
 

@@ -1,0 +1,2 @@
+int a[1][1][1];
+int f(void) { return a[0][0][0][0]; }

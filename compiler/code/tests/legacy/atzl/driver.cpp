@@ -1,7 +1,7 @@
 #include <iostream>
 #include <cstdio>
 
-// clang++ driver.cpp addition.ll -o add
+// clang++ driver.cpp output.ll -o atzl
 
 #ifdef _WIN32
 #define DLLEXPORT __declspec(dllexport)
@@ -19,13 +19,15 @@ extern "C" DLLEXPORT float print_float(float X) {
   return 0;
 }
 
-extern "C" {
-    int addition(int n, int m);
-}
+extern "C" int atzl(int n);
 
 int main() {
-    if(addition(6, 3) == 9) 
-      std::cout << "PASSED Result: " << addition(6, 3) << std::endl;
-  	else 
-  	  std::cout << "FAILED Result: " << addition(6, 3) << std::endl;
+  const int result = atzl(19);
+  if (result != 2) {
+    std::cout << "FAILED Result: expected 2, got " << result << '\n';
+    return 1;
+  }
+
+  std::cout << "PASSED Result: " << result << '\n';
+  return 0;
 }

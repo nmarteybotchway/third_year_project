@@ -41,3 +41,13 @@ The full public test script links and runs generated LLVM IR:
 That full script is intended for a completed compiler implementation, so it is
 not expected to pass before the parser, AST, semantic checks, and LLVM IR code
 generation have been implemented.
+
+All compiler test inputs are under `tests/`. The older copies and additional
+examples are preserved in `tests/legacy/`.
+
+```bash
+bash tests/invalid_tests.sh
+python3 tests/edge_cases/run.py
+python3 tests/grammar_fuzz.py --count 300
+bash tests/legacy/tests.sh
+```

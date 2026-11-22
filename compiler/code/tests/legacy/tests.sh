@@ -1,19 +1,14 @@
 #!/bin/bash
 set -e
 
-#export LLVM_INSTALL_PATH=/modules/cs325/llvm-18.1.8
-#export LLVM_INSTALL_PATH=/modules/cs325/llvm-20.1.0
-
-#DCS
-export LLVM_INSTALL_PATH=/modules/cs325/llvm-21.1.0
-
-# HOME
-# export LLVM_INSTALL_PATH=/c/msys64/mingw64/
-
-export PATH=$LLVM_INSTALL_PATH/bin:$PATH
-export LD_LIBRARY_PATH=$LLVM_INSTALL_PATH/lib:$LD_LIBRARY_PATH
-CLANG=$LLVM_INSTALL_PATH/bin/clang++
-# module load GCC/13.3.0
+TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DIR="$(cd "$TESTS_DIR/../.." && pwd)"
+LLVM_INSTALL_PATH=${LLVM_INSTALL_PATH:-/modules/cs325/llvm-23.1.0}
+if [ -x "$LLVM_INSTALL_PATH/bin/clang++" ]; then
+  export PATH="$LLVM_INSTALL_PATH/bin:$PATH"
+  export LD_LIBRARY_PATH="$LLVM_INSTALL_PATH/lib:${LD_LIBRARY_PATH:-}"
+fi
+CLANG=clang++
 
 TEST_COMPILE_ONLY=0
 
@@ -34,16 +29,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 
-DIR="$(pwd)"
-
 ### Build mccomp compiler
-echo "Cleanup *****"
-rm -rf ./mccomp
-
 echo "Compile *****"
-
-make clean
-make -j mccomp
+make -C "$DIR" mccomp
 
 COMP=$DIR/mccomp
 echo $COMP
@@ -83,18 +71,22 @@ global_array=1
 # fibonacci_fail=1
 
 
-cd tests/addition/
+cd "$TESTS_DIR/addition"
 
 if [ $addition == 1 ]
 then	
 	cd ../addition/
 	pwd
 	rm -rf output.ll add
-	"$COMP" ./addition.c
-    if [ $TEST_COMPILE_ONLY == 0 ]; then
-        $CLANG driver.cpp output.ll  -o add
-        validate "./add"
+	if diagnostic=$("$COMP" ./addition.c 2>&1); then
+        echo "addition test FAILED: accepted out-of-scope variable"
+        exit 1
     fi
+    if [[ $diagnostic != *"scope error"* ]] || [ -e output.ll ]; then
+        echo "$diagnostic"
+        exit 1
+    fi
+    echo "addition scope test PASSED"
 fi
 
 
@@ -236,13 +228,16 @@ if [ $TEST_COMPILE_ONLY == 0 ]; then
         cd ../null
         pwd
         rm -rf output.ll null
-        "$COMP" ./null.c 
-        rc=$?
-        if [[ $rc == 0 ]]; then
-            echo "null test PASSED"
-        else
-            echo "null test FAILED"
+        if "$COMP" ./null.c > null.log 2>&1; then
+            echo "null test FAILED: accepted comment-only input"
+            exit 1
         fi
+        if ! grep -q "syntax error" null.log || [ -e output.ll ]; then
+            cat null.log
+            exit 1
+        fi
+        rm -f null.log
+        echo "null test PASSED"
     fi
 fi
 

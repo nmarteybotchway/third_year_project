@@ -14,6 +14,10 @@ int no_params() {
   return 42;
 }
 
+int add(int x, int y) {
+  return x + y;
+}
+
 void explicit_void(void) {
   return;
 }
@@ -38,7 +42,7 @@ int chained() {
 }
 
 int caller_no_args() {
-  return get_value();
+  return no_params();
 }
 
 int caller_multiple_args(int x, int y) {
@@ -46,7 +50,7 @@ int caller_multiple_args(int x, int y) {
 }
 
 int nested() {
-  return add(get_value(), add(1, 2));
+  return add(no_params(), add(1, 2));
 }
 
 bool logic_test(int x, int y) {
@@ -74,5 +78,5 @@ int all_operators(int a, int b) {
   int value;
   value = a || b && a == b != a < b <= a > b >= a +
           b - a * b / a % b;
-  return nested(nested(a), nested(b, a));
+  return add(nested(), add(a, b));
 }
