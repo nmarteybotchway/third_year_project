@@ -1,1 +1,1 @@
-float f(void) { return .5; }
+float f(void) { return .9; }

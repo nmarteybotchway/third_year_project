@@ -288,7 +288,11 @@ static TOKEN gettok() {
     return returnTok(",", COMMA);
   }
 
-  if (isdigit(LastChar) || LastChar == '.') {
+  if (LastChar == '.')
+    reportError(ErrKind::Lexical, returnTok(".", INVALID),
+                "expected a digit before '.'");
+
+  if (isdigit(LastChar)) {
     std::string number;
     while (isdigit(LastChar)) {
       number += LastChar;
@@ -299,11 +303,11 @@ static TOKEN gettok() {
     if (LastChar != '.')
       return returnTok(number, INT_LIT);
 
-    // A float needs at least one digit on either side of the decimal point.
+    // MiniC float literals require digits on both sides of the decimal point.
     number += LastChar;
     LastChar = getc(pFile);
     columnNo++;
-    if (number.size() == 1 && !isdigit(LastChar))
+    if (!isdigit(LastChar))
       reportError(ErrKind::Lexical, returnTok(number, INVALID),
                   "expected a digit after '.'");
 
@@ -1730,13 +1734,8 @@ static std::vector<std::unique_ptr<VarDeclAST>> ParseLocalDecls() {
   while (isVariableTypeToken(CurTok.type))
     declarations.push_back(ParseLocalDecl());
 
-  if (!startsStatement(CurTok.type) && CurTok.type != RBRA) {
-    if (!declarations.empty()) {
-      LogError(CurTok, "expected local declaration, statement, or '}'\n");
-    } else if (CurTok.type != COMMA) {
-      LogError(CurTok, "expected local declaration, statement, or '}'");
-    }
-  }
+  if (!startsStatement(CurTok.type) && CurTok.type != RBRA)
+    LogError(CurTok, "expected local declaration, statement, or '}'");
   return declarations;
 }
 
