@@ -28,7 +28,7 @@ CASES = (
     ("int_max", 2147483647, None),
     ("int_below_min", "integer literal out of range", None),
     ("float_dot_forms", 1, None),
-    ("crlf", ":2:10: scope error:", ":3:10: scope error:"),
+    ("crlf", ":2:10: scope error:", None),
     ("nested_logic", 30, None),
     ("row_forwarding", 7, None),
     ("function_global_conflict", "scope error", None),

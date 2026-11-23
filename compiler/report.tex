@@ -1,0 +1,257 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=18mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{array,longtable}
+\usepackage{fancyvrb}
+\usepackage[hidelinks]{hyperref}
+
+\title{A Compiler for MiniC}
+\author{University card number [insert number]}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Lexer and predictive parser}
+
+The C++17 compiler \texttt{mccomp} reads a MiniC source file, prints an indented abstract syntax tree (AST), and emits LLVM IR. Each token retains its spelling and source position so that errors can point to the relevant part of the input. Decimal literals need digits on both sides of the point. The compiler checks that integer literals fit in a signed 32-bit integer and rejects float literals that round to infinity.
+
+The handwritten recursive-descent parser chooses productions from the current token. The transformed grammar removes left recursion, factors shared prefixes, and gives each precedence level its own expression rule \cite{minic_spec,cs325_slides}. Loops implement repeated tail productions. In a parameter list, for example, a comma is in FIRST of the tail and starts another parameter, while the closing parenthesis is in FOLLOW and ends the list. A statement list continues on a statement starter and ends at \texttt{\}}. A local declaration list continues on a type token and ends at a statement starter or \texttt{\}}. Nested expressions and blocks still use recursion.
+
+The parser builds the AST for repeated binary operators from left to right, so \verb|a-b-c| groups as \verb|(a-b)-c|. For assignment, the parser reads the right side recursively, which gives \verb|a=(b=c)| for \verb|a=b=c|. The parser reads the left expression first, then checks for \texttt{=}. If there is an assignment, the left expression must start with an identifier and produce a variable or indexed-variable node. This handles complex subscripts without scanning ahead for \texttt{=}. It also explains why the parser rejects \verb|(x)=2| and accepts \verb|(x=2)|. The final grammar and predictive sets are in Appendices~\ref{app:grammar} and~\ref{app:sets}.
+
+\section{Semantic checks and code generation}
+
+A separate semantic pass checks the AST before IR generation. When resolving a name, the checker searches from the innermost scope outward. Parameters share the function body's outer scope, so a local declaration there cannot reuse a parameter name, but a nested block can shadow it. The checker processes declarations in source order and registers each function's signature before checking its body. This lets a function call itself and gives the checker the argument count and types for each call. The AST stores declared types as enums. The checker allows implicit widening from \texttt{bool} to \texttt{int} or \texttt{float}, and from \texttt{int} to \texttt{float}. It rejects narrowing in assignments, calls, and returns.
+
+The semantic pass also checks expressions that may never run. In \verb|false && f()|, for example, the call still has to be valid. In the IR, a conditional branch skips the right operand when the left determines the result. A PHI node selects the Boolean result for the path that ran. Scalar locals use stack storage with loads and stores. The code generator lowers \texttt{if} and \texttt{while} to basic blocks. The driver verifies the LLVM module before writing \texttt{output.ll} in the working directory.
+
+\newpage
+\section{Arrays}
+
+Fixed arrays of \texttt{int} or \texttt{float} use nested LLVM array types for up to three dimensions. The semantic checker validates the dimensions, checks that the layout is representable, and checks each subscript's type. A Boolean subscript widens to \texttt{int}, and a floating-point subscript produces a type error. LLVM's \texttt{getelementptr} computes addresses from the array layout. Local arrays get their storage at function entry, but the generated code zeros them when execution reaches the declaration. This gives an array declared inside a loop fresh contents each time.
+
+An assignment to an array must target a single element. A function can take a whole array or a subarray if the element type, remaining rank, and inner extents match its parameter. The inner extents determine the stride. The declaration must give the outermost extent, though that extent can differ between an argument and its parameter.
+
+\section{Validation and limitations}
+
+The starter suite supplied 15 end-to-end tests. Eleven cover core MiniC, including loops, recursion, and numerical operations. The other four cover local 2D arrays, 1D array parameters, global arrays, and matrix multiplication. All 15 passed in a local build with LLVM 23.1.0.
+
+The tests added during development include 46 invalid inputs, all rejected, and targeted regressions for short-circuit side effects, shadowing, multidimensional strides, array initialization, and literal ranges. For each generated program, a grammar-based test compares MiniC's output with Clang's output in both C99 and C23 modes. It also creates an invalid variant that refers to an undeclared name and checks that MiniC rejects it. These comparisons cover the generated cases. [Confirm the DCS lab result before submission.]
+
+Array accesses have no runtime bounds checks, and array parameters do not carry the actual outer extent. The compiler does not guard against integer division by zero or signed overflow, or check whether a scalar local has been initialized before a read. It reports the first error.
+
+\renewcommand{\refname}{Sources}
+\begin{thebibliography}{9}
+\bibitem{minic_spec}
+G. Mudalige, \emph{CS325 2026--2027: Assessed Coursework, A Compiler for MiniC}.
+University of Warwick, 2026. Coursework specification, starter compiler, and tests.
+
+\bibitem{cs325_slides}
+G. R. Mudalige, \emph{CS325 Compiler Design lecture slides}.
+University of Warwick, 2026. Syntax Analysis (Parsing), Semantic Analysis,
+Intermediate Representations, and Runtime Environments.
+\end{thebibliography}
+
+\section*{Declaration of AI use}
+
+OpenAI Codex helped review the implementation against the rubric, revise the lexer, parser, semantic checks, array indexing, and diagnostics, and add regression tests. It also helped draft this report. Validation included rebuilding with LLVM 23.1.0, running the public and additional test suites, and comparing AST and IR output before and after the parser refactors. [Add any other AI tools used and describe your own review, modifications, and validation.]
+
+\clearpage
+\appendix
+\section{Final grammar}
+\label{app:grammar}
+Quoted symbols are terminals. Uppercase names denote lexer tokens.
+The parser requires \texttt{EOF} after the declaration list.
+\subsection{Program and declarations}
+\begin{Verbatim}[fontsize=\small,baselinestretch=0.95]
+program ::= extern_list decl_list
+extern_list ::= extern extern_list_tail
+      | epsilon
+extern_list_tail ::= extern extern_list_tail
+                  | epsilon
+extern ::= "extern" type_spec IDENT "(" params ")" ";"
+dim_one ::= "[" INT_LIT "]" dim_two | epsilon
+dim_two ::= "[" INT_LIT "]" dim_three | epsilon
+dim_three ::= "[" INT_LIT "]" | epsilon
+decl_list ::= decl decl_list_tail
+decl_list_tail ::= decl decl_list_tail
+                  | epsilon
+decl ::= var_type IDENT decl_tail
+      | "void" IDENT "(" params ")" block
+decl_tail ::= dim_one ";"
+            | "(" params ")" block
+type_spec ::= "void"
+           | var_type
+var_type ::= "int"
+          | "float"
+          | "bool"
+\end{Verbatim}
+\subsection{Parameters and statements}
+\begin{Verbatim}[fontsize=\small,baselinestretch=0.95]
+params ::= param_list
+        | "void"
+        | epsilon
+param_list ::= param param_list_tail
+param_list_tail ::= "," param param_list_tail
+            | epsilon
+param ::= var_type IDENT dim_one
+block ::= "{" local_decls stmt_list "}"
+local_decls ::= local_decl local_decls_tail
+      | epsilon
+local_decls_tail ::= local_decl local_decls_tail
+            | epsilon
+local_decl ::= var_type IDENT dim_one ";"
+stmt_list ::= stmt stmt_list_tail
+      | epsilon
+stmt_list_tail ::= stmt stmt_list_tail
+            | epsilon
+stmt ::= expr_stmt
+      | block
+      | if_stmt
+      | while_stmt
+      | return_stmt
+expr_stmt ::= expr ";"
+           | ";"
+while_stmt ::= "while" "(" expr ")" stmt
+if_stmt ::= "if" "(" expr ")" block else_stmt
+else_stmt ::= "else" block
+           | epsilon
+return_stmt ::= "return" return_tail
+return_tail ::= ";" | expr ";"
+\end{Verbatim}
+\newpage
+\subsection{Expressions and precedence}
+\begin{Verbatim}[fontsize=\small,baselinestretch=0.95]
+# Operators are shown in order of increasing precedence.
+expr ::= assignment
+assignment ::= or_expr assign_tail
+assign_tail ::= "=" assignment
+            | epsilon
+# If assign_tail starts with "=", or_expr must be an unparenthesized IDENT
+# or an unparenthesized indexed variable. Recursion on the right groups
+# a = b = c as a = (b = c).
+or_expr ::= and_expr or_expr_tail
+or_expr_tail ::= "||" and_expr or_expr_tail
+               | epsilon
+and_expr ::= equality_expr and_expr_tail
+and_expr_tail ::= "&&" equality_expr and_expr_tail
+                | epsilon
+equality_expr ::= relational_expr equality_expr_tail
+equality_expr_tail ::= "==" relational_expr equality_expr_tail
+                     | "!=" relational_expr equality_expr_tail
+                     | epsilon
+relational_expr ::= additive_expr relational_expr_tail
+relational_expr_tail ::= "<=" additive_expr relational_expr_tail
+                       | "<" additive_expr relational_expr_tail
+                       | ">=" additive_expr relational_expr_tail
+                       | ">" additive_expr relational_expr_tail
+                       | epsilon
+additive_expr ::= multiplicative_expr additive_expr_tail
+additive_expr_tail ::= "+" multiplicative_expr additive_expr_tail
+                     | "-" multiplicative_expr additive_expr_tail
+                     | epsilon
+multiplicative_expr ::= unary_expr multiplicative_expr_tail
+multiplicative_expr_tail ::= "*" unary_expr multiplicative_expr_tail
+                           | "/" unary_expr multiplicative_expr_tail
+                           | "%" unary_expr multiplicative_expr_tail
+                           | epsilon
+unary_expr ::= "-" unary_expr
+             | "!" unary_expr
+             | primary_expr
+\end{Verbatim}
+\subsection{Primary expressions and arguments}
+\begin{Verbatim}[fontsize=\small,baselinestretch=0.95]
+primary_expr ::= "(" expr ")"
+               | IDENT primary_tail
+               | INT_LIT
+               | FLOAT_LIT
+               | BOOL_LIT
+primary_tail ::= "(" args ")"
+               | "[" expr "]" index_two
+               | epsilon
+index_two ::= "[" expr "]" index_three | epsilon
+index_three ::= "[" expr "]" | epsilon
+args ::= arg_list
+      | epsilon
+arg_list ::= expr arg_list_tail
+arg_list_tail ::= "," expr arg_list_tail
+            | epsilon
+\end{Verbatim}
+\clearpage
+\section{FIRST and FOLLOW sets}
+\label{app:sets}
+A row gives both sets for one nonterminal. The symbol $\varepsilon$
+denotes the empty production. \texttt{EOF} denotes end of input.
+
+\renewcommand{\arraystretch}{1.02}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.29\linewidth}
+                     >{\raggedright\arraybackslash}p{0.325\linewidth}
+                     >{\raggedright\arraybackslash}p{0.325\linewidth}@{}}
+\hline
+\textbf{Nonterminal} & \textbf{FIRST} & \textbf{FOLLOW} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Nonterminal} & \textbf{FIRST} & \textbf{FOLLOW} \\
+\hline
+\endhead
+\hline
+\endfoot
+\texttt{program} & \{\texttt{extern}, \texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}\} & \{\texttt{EOF}\} \tabularnewline
+\texttt{extern\_list} & \{\texttt{extern}, $\varepsilon$\} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}\} \tabularnewline
+\texttt{extern\_list\_tail} & \{\texttt{extern}, $\varepsilon$\} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}\} \tabularnewline
+\texttt{extern} & \{\texttt{extern}\} & \{\texttt{extern}, \texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}\} \tabularnewline
+\texttt{dim\_one} & \{\texttt{[}, $\varepsilon$\} & \{\texttt{;}, \texttt{,}, \texttt{)}\} \tabularnewline
+\texttt{dim\_two} & \{\texttt{[}, $\varepsilon$\} & \{\texttt{;}, \texttt{,}, \texttt{)}\} \tabularnewline
+\texttt{dim\_three} & \{\texttt{[}, $\varepsilon$\} & \{\texttt{;}, \texttt{,}, \texttt{)}\} \tabularnewline
+\texttt{decl\_list} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}\} & \{\texttt{EOF}\} \tabularnewline
+\texttt{decl\_list\_tail} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}, $\varepsilon$\} & \{\texttt{EOF}\} \tabularnewline
+\texttt{decl} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}\} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}, \texttt{EOF}\} \tabularnewline
+\texttt{decl\_tail} & \{\texttt{[}, \texttt{;}, \texttt{(}\} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}, \texttt{EOF}\} \tabularnewline
+\texttt{type\_spec} & \{\texttt{void}, \texttt{int}, \texttt{float}, \texttt{bool}\} & \{\texttt{IDENT}\} \tabularnewline
+\texttt{var\_type} & \{\texttt{int}, \texttt{float}, \texttt{bool}\} & \{\texttt{IDENT}\} \tabularnewline
+\texttt{params} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}, $\varepsilon$\} & \{\texttt{)}\} \tabularnewline
+\texttt{param\_list} & \{\texttt{int}, \texttt{float}, \texttt{bool}\} & \{\texttt{)}\} \tabularnewline
+\texttt{param\_list\_tail} & \{\texttt{,}, $\varepsilon$\} & \{\texttt{)}\} \tabularnewline
+\texttt{param} & \{\texttt{int}, \texttt{float}, \texttt{bool}\} & \{\texttt{,}, \texttt{)}\} \tabularnewline
+\texttt{block} & \{\texttt{\{}\} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{void}, \texttt{EOF}, \texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}, \texttt{else}\} \tabularnewline
+\texttt{local\_decls} & \{\texttt{int}, \texttt{float}, \texttt{bool}, $\varepsilon$\} & \{\texttt{\{}, \texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{local\_decls\_tail} & \{\texttt{int}, \texttt{float}, \texttt{bool}, $\varepsilon$\} & \{\texttt{\{}, \texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{local\_decl} & \{\texttt{int}, \texttt{float}, \texttt{bool}\} & \{\texttt{int}, \texttt{float}, \texttt{bool}, \texttt{\{}, \texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{stmt\_list} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, $\varepsilon$\} & \{\texttt{\}}\} \tabularnewline
+\texttt{stmt\_list\_tail} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, $\varepsilon$\} & \{\texttt{\}}\} \tabularnewline
+\texttt{stmt} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{expr\_stmt} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{;}\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{while\_stmt} & \{\texttt{while}\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{if\_stmt} & \{\texttt{if}\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{else\_stmt} & \{\texttt{else}, $\varepsilon$\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{return\_stmt} & \{\texttt{return}\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{return\_tail} & \{\texttt{;}, \texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, \texttt{\{}, \texttt{if}, \texttt{while}, \texttt{return}, \texttt{;}, \texttt{\}}\} \tabularnewline
+\texttt{expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{assignment} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{assign\_tail} & \{\texttt{=}, $\varepsilon$\} & \{\texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{or\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{or\_expr\_tail} & \{\texttt{\textbar{}\textbar{}}, $\varepsilon$\} & \{\texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{and\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{and\_expr\_tail} & \{\texttt{\&\&}, $\varepsilon$\} & \{\texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{equality\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{equality\_expr\_tail} & \{\texttt{==}, \texttt{!=}, $\varepsilon$\} & \{\texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{relational\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{relational\_expr\_tail} & \{\texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, $\varepsilon$\} & \{\texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{additive\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{additive\_expr\_tail} & \{\texttt{+}, \texttt{-}, $\varepsilon$\} & \{\texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{multiplicative\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{multiplicative\_expr\_tail} & \{\texttt{*}, \texttt{/}, \texttt{\%}, $\varepsilon$\} & \{\texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{unary\_expr} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{*}, \texttt{/}, \texttt{\%}, \texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{primary\_expr} & \{\texttt{(}, \texttt{IDENT}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{*}, \texttt{/}, \texttt{\%}, \texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{primary\_tail} & \{\texttt{(}, \texttt{[}, $\varepsilon$\} & \{\texttt{*}, \texttt{/}, \texttt{\%}, \texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{index\_two} & \{\texttt{[}, $\varepsilon$\} & \{\texttt{*}, \texttt{/}, \texttt{\%}, \texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{index\_three} & \{\texttt{[}, $\varepsilon$\} & \{\texttt{*}, \texttt{/}, \texttt{\%}, \texttt{+}, \texttt{-}, \texttt{\textless{}=}, \texttt{\textless{}}, \texttt{\textgreater{}=}, \texttt{\textgreater{}}, \texttt{==}, \texttt{!=}, \texttt{\&\&}, \texttt{\textbar{}\textbar{}}, \texttt{=}, \texttt{)}, \texttt{;}, \texttt{,}, \texttt{]}\} \tabularnewline
+\texttt{args} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}, $\varepsilon$\} & \{\texttt{)}\} \tabularnewline
+\texttt{arg\_list} & \{\texttt{IDENT}, \texttt{-}, \texttt{!}, \texttt{(}, \texttt{INT\_LIT}, \texttt{FLOAT\_LIT}, \texttt{BOOL\_LIT}\} & \{\texttt{)}\} \tabularnewline
+\texttt{arg\_list\_tail} & \{\texttt{,}, $\varepsilon$\} & \{\texttt{)}\} \tabularnewline
+\end{longtable}
+\end{document}
