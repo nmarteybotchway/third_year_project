@@ -2170,9 +2170,12 @@ MiniCType VariableASTnode::checkAddress(SemanticContext &context) {
     reportError(ErrKind::Type, Loc, "too many indices for '" + Name + "'");
   for (const auto &index : Indices) {
     auto indexType = index->check(context);
-    if (!(indexType == MiniCType{ScalarType::Int, {}}))
+    if (indexType.isArray() ||
+        (indexType.Scalar != ScalarType::Int &&
+         indexType.Scalar != ScalarType::Bool))
       reportError(ErrKind::Type, index->Loc,
-                  "array index must have type int, got " + describeType(indexType));
+                  "array index must have type int or bool, got " +
+                      describeType(indexType));
   }
   // Each index consumes one dimension. A partial access can still denote a row.
   type.Shape.erase(type.Shape.begin(), type.Shape.begin() + Indices.size());
@@ -2429,7 +2432,8 @@ Storage VariableASTnode::codegenAddress() {
   for (size_t i = 0; i < Indices.size(); ++i) {
     if (i != 0 || !storage->IsArrayParameter)
       elementType = cast<ArrayType>(elementType)->getElementType();
-    indices.push_back(Indices[i]->codegen());
+    indices.push_back(
+        emitWidening(Indices[i]->codegen(), getLLVMType(ScalarType::Int)));
   }
 
   Value *address = Builder.CreateGEP(storage->StoredType, storage->Address,
