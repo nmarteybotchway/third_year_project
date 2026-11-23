@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -1022,7 +1023,11 @@ static std::unique_ptr<VarDeclAST> ParseLocalDecl();
 // element ::= FLOAT_LIT
 // Parse a float literal into an AST node.
 static std::unique_ptr<ASTnode> ParseFloatNumberExpr() {
-  auto Result = std::make_unique<FloatASTnode>(CurTok, CurTok.getFloatVal());
+  const float value = CurTok.getFloatVal();
+  if (std::isinf(value))
+    reportError(ErrKind::Lexical, CurTok,
+                "floating-point literal is out of range for float");
+  auto Result = std::make_unique<FloatASTnode>(CurTok, value);
   getNextToken(); // consume the number
   return Result;
 }
