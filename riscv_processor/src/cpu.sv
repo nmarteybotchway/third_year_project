@@ -13,41 +13,28 @@ module CPU (
     reg [31:0] PC; 
     reg [31:0] instr; 
     
-    typedef enum logic [3:0] {
-        INST_ALUREG, 
-        INST_ALUIMM, 
-        INST_BRANCH, 
-        INST_JALR, 
-        INST_JAL,
-        INST_AUIPC, 
-        INST_LUT, 
-        INST_LOAD, 
-        INST_STORE, 
-        INST_SYSTEM, 
-        INST_BEQ, 
-        INST_BNE, 
-        INST_BLT, 
-        INST_BGE, 
-        INST_BLTU, 
-        INST
-        INST_ILLEGAL
-    } opcode_enum; 
+    wire isALUReg  =  (instr[6:0] == 7'b0110011);
+    wire isALUImm =  (instr[6:0] == 7'b0010011);
+    wire isBranch  =  (instr[6:0] == 7'b1100011);
+    wire isJALR    =  (instr[6:0] == 7'b1100111);
+    wire isJAL     =  (instr[6:0] == 7'b1101111);
+    wire isAUIPC   =  (instr[6:0] == 7'b0010111);
+    wire isLUI     =  (instr[6:0] == 7'b0110111);
+    wire isLoad    =  (instr[6:0] == 7'b0000011);
+    wire isStore   =  (instr[6:0] == 7'b0100011); 
+    wire isSYSTEM  =  (instr[6:0] == 7'b1110011); 
 
-    opcode_enum opcode; 
+    wire [31:0] Uimm={instr[31], instr[30:12], {12{1'b0}}};
+    wire [31:0] Iimm={{21{instr[31]}}, instr[30:20]};
+    wire [31:0] Simm={{21{instr[31]}}, instr[30:25],instr[11:7]};
+    wire [31:0] Bimm={{20{instr[31]}}, instr[7],instr[30:25],instr[11:8],1'b0};
+    wire [31:0] Jimm={{12{instr[31]}}, instr[19:12],instr[20],instr[30:21],1'b0};
 
-    always_comb begin
-        case(instr[6:0])
-        7'b0110011: opcode = INST_ALUREG;
-        7'b0010011: opcode = INST_ALUIMM;
-        7'b1100011: opcode = INST_BRANCH;
-        7'b1100111: opcode = INST_JALR;
-        7'b1101111: opcode = INST_JAL;
-        7'b0010111: opcode = INST_AUIPC;
-        7'b0110111: opcode = INST_LUI;
-        7'b0000011: opcode = INST_LOAD;
-        7'b0100011: opcode = INST_STORE;
-        7'b1110011: opcode = INST_SYSTEM;
-        default:    opcode = INST_ILLEGAL;
-        endcase
+    wire [4:0] rs1Id = instr[19:15];
+    wire [4:0] rs2Id = instr[24:20];
+    wire [4:0] rdId  = instr[11:7];
+
+    wire [2:0] funct3 = instr[14:12]; 
+    wire [6:0] funct7 = instr[31:25];
 
 endmodule
