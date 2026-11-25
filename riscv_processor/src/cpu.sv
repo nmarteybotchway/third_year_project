@@ -7,7 +7,7 @@ module CPU (
     output TXD
 ); 
     wire clk; 
-    wire resetn; 
+    wire reset; 
     
     reg [31:0] MEM [0:255]; 
     reg [31:0] PC; 
@@ -36,5 +36,18 @@ module CPU (
 
     wire [2:0] funct3 = instr[14:12]; 
     wire [6:0] funct7 = instr[31:25];
+
+
+    localparam [31:0] NOP = 32'h00000013;
+    always @(posedge clk) begin 
+        if(reset) begin 
+            PC <= 0; 
+            instr <= NOP; 
+        end else if (!isSYSTEM) begin 
+            instr <= MEM[PC]; 
+            PC <= PC + 1; 
+        end 
+    end 
+
 
 endmodule
