@@ -4,17 +4,17 @@ module top (
 );
     // Assert reset at configuration and on a button press.
     // Release it synchronously after two clock edges.
-    reg [1:0] reset_pipe = 2'b11;
-    always @(posedge CLK or negedge RESET_N) begin
+    reg [1:0] reset_sync = 2'b11;
+    always @(posedge CLK or posedge RESET_N) begin
         if (!RESET_N)
-            reset_pipe <= 2'b11;
+            reset_sync <= 2'b11;
         else
-            reset_pipe <= {reset_pipe[0], 1'b0};
+            reset_sync <= {reset_sync[0], 1'b0};
     end
 
     CPU cpu (
         .CLK(CLK),
-        .RESET(reset_pipe[1]),
+        .RESET(reset_sync[1]),
         .RXD(1'b1),
         .TXD()
     );
