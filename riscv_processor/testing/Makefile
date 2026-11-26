@@ -11,10 +11,10 @@ TOPLEVEL_LANG = verilog
 
 # List of Verilog source files.
 VERILOG_SOURCES = $(CURDIR)/../src/cpu.sv \
-                  $(CURDIR)/../src/fpga_top.sv
+                  $(CURDIR)/../src/top.sv
 
 # The name of the toplevel module/entity in your design.
-COCOTB_TOPLEVEL = fpga_top
+COCOTB_TOPLEVEL = top
 
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,

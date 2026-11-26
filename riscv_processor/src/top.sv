@@ -1,4 +1,4 @@
-module fpga_top (
+module top (
     input  wire CLK,
     input  wire RESET_N,
     output wire LED
