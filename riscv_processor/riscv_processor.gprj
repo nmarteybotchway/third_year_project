@@ -3,9 +3,11 @@
 <Project>
     <Template>FPGA</Template>
     <Version>5</Version>
-    <Device name="GW5AST-138C" pn="GW5AST-LV138PG484AC1/I0">gw5ast138c-007</Device>
+    <Device name="GW5AST-138B" pn="GW5AST-LV138PG484AC1/I0">gw5ast138b-011</Device>
     <FileList>
-        <File path="src/clock.sv" type="file.verilog" enable="1"/>
         <File path="src/cpu.sv" type="file.verilog" enable="1"/>
+        <File path="src/fpga_top.sv" type="file.verilog" enable="1"/>
+        <File path="src/fpga_top.cst" type="file.cst" enable="1"/>
+        <File path="src/fpga_top.sdc" type="file.sdc" enable="1"/>
     </FileList>
 </Project>

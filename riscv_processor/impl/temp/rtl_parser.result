@@ -1,0 +1,20 @@
+[
+ {
+  "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
+  "InstLine" : 1,
+  "InstName" : "fpga_top",
+  "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
+  "ModuleLine" : 1,
+  "ModuleName" : "fpga_top",
+  "SubInsts" : [
+   {
+    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
+    "InstLine" : 17,
+    "InstName" : "cpu",
+    "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
+    "ModuleLine" : 1,
+    "ModuleName" : "CPU"
+   }
+  ]
+ }
+]

@@ -1,12 +1,12 @@
 {
- "Device" : "GW5AST-138C",
+ "Device" : "GW5AST-138B",
  "Files" : [
   {
-   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/clock.sv",
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
    "Type" : "verilog"
   },
   {
-   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
    "Type" : "verilog"
   }
  ],

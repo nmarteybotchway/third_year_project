@@ -1,0 +1,22 @@
+-d /home/neil/Projects/third_year_project/riscv_processor/impl/gwsynthesis/riscv_processor.vg
+-p GW5AST-138B-PBGA484A-1
+-pn GW5AST-LV138PG484AC1/I0
+-cst /home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.cst
+-cfg /home/neil/Projects/third_year_project/riscv_processor/impl/pnr/device.cfg
+-sdc /home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sdc
+-bit
+-tr
+-ph
+-timing
+-ireg_not_in_iob
+-oreg_not_in_iob
+-ioreg_not_in_iob
+-cst_error
+-convert_sdp32_36_to_sdp16_18
+-place_option 3
+-route_option 2
+-clock_route_order 0
+-correct_hold 1
+-route_maxfan 23
+-global_freq 100.000
+-enable_dsrm 0
