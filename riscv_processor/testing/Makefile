@@ -15,6 +15,7 @@ VERILOG_SOURCES = $(CURDIR)/../src/cpu.sv \
 
 # The name of the toplevel module/entity in your design.
 COCOTB_TOPLEVEL = top
+VERILOG_INCLUDE_DIRS = $(CURDIR)/../src
 
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,

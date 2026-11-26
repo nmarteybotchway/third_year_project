@@ -1,7 +1,6 @@
 module top (
     input  wire CLK,
-    input  wire RESET_N,
-    output wire LED
+    input  wire RESET_N
 );
     // Assert reset at configuration and on a button press.
     // Release it synchronously after two clock edges.
@@ -13,12 +12,10 @@ module top (
             reset_pipe <= {reset_pipe[0], 1'b0};
     end
 
-    wire program_pass;
     CPU cpu (
         .CLK(CLK),
         .RESET(reset_pipe[1]),
-        .program_pass(program_pass)
+        .RXD(1'b1),
+        .TXD()
     );
-
-    assign LED = reset_pipe[1] | ~program_pass;
 endmodule
