@@ -4,13 +4,15 @@
 # Makefile
 
 # The simulator we want to run our tests with.
-SIM = icarus
+SIM = verilator
 
 # The top-level language of the design (verilog or vhdl).
 TOPLEVEL_LANG = verilog
 
 # List of Verilog source files.
-VERILOG_SOURCES = $(CURDIR)/../src/cpu.sv \
+VERILOG_SOURCES = $(CURDIR)/../src/alu_pkg.sv \
+                  $(CURDIR)/../src/alu.sv \
+                  $(CURDIR)/../src/cpu.sv \
                   $(CURDIR)/../src/top.sv
 
 # The name of the toplevel module/entity in your design.
@@ -23,7 +25,8 @@ VERILOG_INCLUDE_DIRS = $(CURDIR)/../src
 COCOTB_TEST_MODULES = test_frontend
 
 # Enable waveform generation.
-WAVES = 1
+COMPILE_ARGS += --trace
+SIM_ARGS += --trace --trace-file $(SIM_BUILD)/dump.vcd
 
 # Includes cocotb's Makefiles which define the build and simulation flows for each supported simulator.
 # This must be included *after* all of the variables above are defined.

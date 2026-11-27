@@ -1,62 +1,61 @@
 module alu (
-    import alu_pkg::*;
     input  logic [31:0] operandA,
     input  logic [31:0] operandB,
-    input  alu_operator aluOp,
-    input  logic [2:0] funct3,
-    input  logic [6:0] funct7,
-    input  logic [4:0] shiftAmount,
-    input logic isALUReg, 
-    output logic  [31:0] shiftOutput
+    input  alu_pkg::alu_operator aluOp,
+    output logic [31:0] result
 );
-    // shifting...
+    import alu_pkg::*;
 
-    // by default the shifter is 
-    // determine if we are dealing with a left shift
+    // Shared shifter for left, logical right, and arithmetic right shifts.
     logic shiftLeft;
-    assign shiftLeft = (funct3 == 3'b001);
-    // determine if we are dealing with arithmetic right shift (preserving sign)
     logic shiftRightArith;
-    assign shiftRightArith = (funct3 == 3'b101) && funct7[5];
-
-    // we reverse the input bits if performing a left shift. 
-    // reversing and then performing a right shift, then reversing it again 
-    // is the same as a left shift. 
-    logic [31:0] shiftInput;
-    assign shiftInput = shiftLeft ? {<<{operandA}} : operandA;
-    logic [31:0] reversedOutput; 
-
-    // in case we are dealing with right arithmetic shift, we preserve the sign
-    // otherwise the extra bit that gets added will always be 0
+    logic [31:0] reversedOperandA, shiftInput, shiftResult, reversedShiftResult;
     logic signed [32:0] extendedInput;
+
+    // Identify the shift direction and whether to preserve the sign.
+    assign shiftLeft = aluOp == ALU_SLL;
+    assign shiftRightArith = aluOp == ALU_SRA;
+
+    // A left shift is equivalent to reversing the input bits, shifting right,
+    // and reversing the result.
+    assign reversedOperandA = {<<{operandA}};
+    assign reversedShiftResult = {<<{shiftResult}};
+    assign shiftInput = shiftLeft ? reversedOperandA : operandA;
+
+    // Extend with the sign bit for arithmetic right shifts and zero otherwise.
     assign extendedInput = {shiftRightArith & shiftInput[31], shiftInput};
+    // Use the low five bits of operand B as the shift amount.
+    assign shiftResult = 32'(extendedInput >>> operandB[4:0]);
 
-    // carry out the actual right shift. 
-    logic [31:0] shiftResult;
-    assign shiftResult = 32'(extendedInput >>> shiftAmount);
-    assign shiftOutput = shiftLeft ? {<<{shiftResult}} : shiftResult;
+    // Shared adder for addition, subtraction, and comparisons.
+    logic performSubtract;
+    logic [31:0] adjustedOperandB;
+    logic [32:0] additiveResult;
+    logic signedLessThan, unsignedLessThan;
 
-    // addition/subtraction 
-    logic performSubtract = (aluOp == ALU_SUB) || 
-                            (aluOp == ALU_SLT) || 
-                            (aluOp == ALU_SLTU);
-    //convert to two's complement depending on whether we are subtracting or not
-    logic [31:0] operandBTwosComplement = 
-        operandB ^ {32{performSubtract}};
-    
-    // 33-bits as we need to preserve carry for unsigned comparisons
-    logic [32:0] additiveResult = {1'b0, operandA} + 
-                                  {1'b0, operandBTwosComplement} + 
-                                  {performSubtract}; 
-    logic [31:0] result = additiveResult[31:0]; 
-    logic carry = additiveResult[32]; 
+    assign performSubtract = (aluOp == ALU_SUB) ||
+                             (aluOp == ALU_SLT) || (aluOp == ALU_SLTU);
+    // For subtraction, invert operand B and add one to form its two's complement.
+    assign adjustedOperandB = operandB ^ {32{performSubtract}};
+    // Keep the carry-out in bit 32 for the unsigned comparison.
+    assign additiveResult = {1'b0, operandA} + {1'b0, adjustedOperandB} +
+                            {32'b0, performSubtract};
+    // An unsigned subtraction borrows when A is less than B, clearing carry-out.
+    assign unsignedLessThan = ~additiveResult[32];
+    assign signedLessThan = (operandA[31] ^ operandB[31])
+                            ? operandA[31] : additiveResult[31];
 
-    // unsigned less than - it is the negation of carry. If 
-    // A >= B, there is no borrow, otherwise a borrow is required. 
-    logic unsignedLessThan = ~carry; 
-
-
-    assign signedLT = (operandA[31] ^ operandB[31])
-                    ? operandA[31]
-                    : arithmeticOutput[31];
+    always_comb begin
+        case (aluOp)
+            ALU_ADD, ALU_SUB: result = 32'(additiveResult);
+            ALU_SLL:         result = reversedShiftResult;
+            ALU_SRL, ALU_SRA: result = shiftResult;
+            ALU_SLT:         result = {31'b0, signedLessThan};
+            ALU_SLTU:        result = {31'b0, unsignedLessThan};
+            ALU_XOR:         result = operandA ^ operandB;
+            ALU_OR:          result = operandA | operandB;
+            ALU_AND:         result = operandA & operandB;
+            default:         result = 32'd0;
+        endcase
+    end
 endmodule

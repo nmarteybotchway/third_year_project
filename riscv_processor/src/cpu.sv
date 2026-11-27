@@ -6,7 +6,8 @@ module CPU (
     input RXD, 
     output TXD
 ); 
-    
+    import alu_pkg::*;
+
     logic [31:0] MEM [0:255];
     logic [31:0] PC;
     logic [31:0] instr;
@@ -62,12 +63,52 @@ module CPU (
     // setting up the registers for the CPU 
     logic [31:0] cpuRegisters [0:31];
 
-    // writeback register and signal indicating whether we should write back 
-    logic [31:0] writeBackData;
-    logic shouldWriteBack; // 0 if we shouldn't write back, 1 if we should.
-    assign writeBackData = 32'd0;
-    assign shouldWriteBack = 1'b0;
+    alu_operator aluOp;
+    // A valid ALU instruction can write its result during EXECUTE.
+    logic isValidAluInstr;
+    logic [31:0] aluOperandB, writeBackData;
 
+    always_comb begin
+        isValidAluInstr = isALURegInstr || isALUImmInstr;
+        case (funct3)
+            3'b000: begin
+                aluOp = ALU_ADD;
+                if (isALURegInstr && funct7 == 7'b0100000)
+                    aluOp = ALU_SUB;
+            end
+            3'b001: aluOp = ALU_SLL;
+            3'b010: aluOp = ALU_SLT;
+            3'b011: aluOp = ALU_SLTU;
+            3'b100: aluOp = ALU_XOR;
+            3'b101: begin
+                aluOp = ALU_SRL;
+                if (funct7 == 7'b0100000)
+                    aluOp = ALU_SRA;
+            end
+            3'b110: aluOp = ALU_OR;
+            3'b111: aluOp = ALU_AND;
+            default: begin
+                aluOp = ALU_ADD;
+                isValidAluInstr = 1'b0;
+            end
+        endcase
+
+        // Register operations and immediate shifts encode an operation in funct7.
+        if (isALURegInstr || (isALUImmInstr && (funct3 == 3'b001 || funct3 == 3'b101)))
+            isValidAluInstr = (funct7 == 7'b0000000) ||
+                              (funct7 == 7'b0100000 &&
+                               (aluOp == ALU_SUB || aluOp == ALU_SRA));
+    end
+
+    // For shift immediates, the shifter consumes only the low five bits.
+    assign aluOperandB = isALUImmInstr ? Iimm : rs2;
+
+    alu integerAlu (
+        .operandA(rs1),
+        .operandB(aluOperandB),
+        .aluOp(aluOp),
+        .result(writeBackData)
+    );
 
     localparam [31:0] NOP = 32'h00000013;
 
@@ -82,24 +123,20 @@ module CPU (
             state <= FETCH_INSTR; 
             instr <= NOP; 
         end else begin 
-            // in the case we need to write back data
-            // and register we want to write data back to isn't x0
-            // then store the data in that register.
-            if (shouldWriteBack && rdId != 0) begin
-                cpuRegisters[rdId] <= writeBackData; 
-            end 
-
             case(state) 
                 FETCH_INSTR: begin 
                     instr <= MEM[PC]; 
                     state <= FETCH_REGS; 
                 end 
                 FETCH_REGS: begin 
-                    rs1 <= cpuRegisters[rs1Id]; 
+                    rs1 <= rs1Id == 0 ? 32'd0 : cpuRegisters[rs1Id];
                     rs2 <= cpuRegisters[rs2Id];
                     state <= EXECUTE; 
                 end 
-                EXECUTE: begin 
+                EXECUTE: begin
+                    // Write the result only when the destination is a writable register.
+                    if (isValidAluInstr && rdId != 0)
+                        cpuRegisters[rdId] <= writeBackData;
                     if (!isSYSTEMInstr) begin 
                         PC <= PC + 1; 
                     end 
