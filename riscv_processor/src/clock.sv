@@ -6,7 +6,7 @@ module ClockDivider
     output resetn
 ); 
 
-    parameter SLOW; 
+    parameter integer SLOW = 1; 
     
     reg[SLOW:0] slow_CLK = 0; 
     always @(posedge CLK) begin 

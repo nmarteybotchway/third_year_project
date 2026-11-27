@@ -5,7 +5,7 @@ module top (
     // Assert reset at configuration and on a button press.
     // Release it synchronously after two clock edges.
     reg [1:0] reset_sync = 2'b11;
-    always @(posedge CLK or posedge RESET_N) begin
+    always_ff @(posedge CLK or negedge RESET_N) begin
         if (!RESET_N)
             reset_sync <= 2'b11;
         else

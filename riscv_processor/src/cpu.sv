@@ -6,8 +6,6 @@ module CPU (
     input RXD, 
     output TXD
 ); 
-    wire clk; 
-    wire reset; 
     
     reg [31:0] MEM [0:255]; 
     reg [31:0] PC; 
@@ -34,8 +32,8 @@ module CPU (
     wire [4:0] rs1Id = instr[19:15];
     wire [4:0] rs2Id = instr[24:20];
     wire [4:0] rdId  = instr[11:7];
-    wire [31:0] rs1; 
-    wire [31:0] rs2; 
+    logic [31:0] rs1;
+    logic [31:0] rs2;
 
 
     wire [2:0] funct3 = instr[14:12]; 
@@ -47,8 +45,8 @@ module CPU (
     // writeback register and signal indicating whether we should write back 
     wire [31:0] writeBackData;
     wire shouldWriteBack; // 0 if we shouldn't write back, 1 if we should. 
-    assign writeBackData = 0; 
-    assign writeBackData = 0; 
+    assign writeBackData = 32'd0;
+    assign shouldWriteBack = 1'b0;
 
 
     localparam [31:0] NOP = 32'h00000013;
@@ -58,8 +56,8 @@ module CPU (
     localparam EXECUTE = 2; 
     reg [1:0] state = FETCH_INSTR; 
 
-    always @(posedge clk) begin 
-        if(reset) begin 
+    always_ff @(posedge CLK) begin
+        if (RESET) begin
             PC <= 0; 
             state <= FETCH_INSTR; 
             instr <= NOP; 
@@ -67,7 +65,7 @@ module CPU (
             // in the case we need to write back data
             // and register we want to write data back to isn't x0
             // then store the data in that register.
-            if (writeBackData && rdId != 0) begin 
+            if (shouldWriteBack && rdId != 0) begin
                 cpuRegisters[rdId] <= writeBackData; 
             end 
 
@@ -78,7 +76,7 @@ module CPU (
                 end 
                 FETCH_REGS: begin 
                     rs1 <= cpuRegisters[rs1Id]; 
-                    rs2 <= cpuRegister[rs2Id]; 
+                    rs2 <= cpuRegisters[rs2Id];
                     state <= EXECUTE; 
                 end 
                 EXECUTE: begin 

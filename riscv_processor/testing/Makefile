@@ -20,7 +20,7 @@ VERILOG_INCLUDE_DIRS = $(CURDIR)/../src
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,
 # so you can just specify the module name without the .py extension.
-COCOTB_TEST_MODULES = test_boot
+COCOTB_TEST_MODULES = test_frontend
 
 # Enable waveform generation.
 WAVES = 1
