@@ -7,44 +7,64 @@ module CPU (
     output TXD
 ); 
     
-    reg [31:0] MEM [0:255]; 
-    reg [31:0] PC; 
-    reg [31:0] instr; 
+    logic [31:0] MEM [0:255];
+    logic [31:0] PC;
+    logic [31:0] instr;
     
-    wire isALURegInstr  =  (instr[6:0] == 7'b0110011);
-    wire isALUImmInstr =  (instr[6:0] == 7'b0010011);
-    wire isBranchInstr  =  (instr[6:0] == 7'b1100011);
-    wire isJALRInstr    =  (instr[6:0] == 7'b1100111);
-    wire isJALInstr     =  (instr[6:0] == 7'b1101111);
-    wire isAUIPCInstr   =  (instr[6:0] == 7'b0010111);
-    wire isLUIInstr     =  (instr[6:0] == 7'b0110111);
-    wire isLoadInstr    =  (instr[6:0] == 7'b0000011);
-    wire isStoreInstr   =  (instr[6:0] == 7'b0100011); 
-    wire isSYSTEMInstr  =  (instr[6:0] == 7'b1110011); 
+    logic isALURegInstr;
+    assign isALURegInstr = (instr[6:0] == 7'b0110011);
+    logic isALUImmInstr;
+    assign isALUImmInstr = (instr[6:0] == 7'b0010011);
+    logic isBranchInstr;
+    assign isBranchInstr = (instr[6:0] == 7'b1100011);
+    logic isJALRInstr;
+    assign isJALRInstr = (instr[6:0] == 7'b1100111);
+    logic isJALInstr;
+    assign isJALInstr = (instr[6:0] == 7'b1101111);
+    logic isAUIPCInstr;
+    assign isAUIPCInstr = (instr[6:0] == 7'b0010111);
+    logic isLUIInstr;
+    assign isLUIInstr = (instr[6:0] == 7'b0110111);
+    logic isLoadInstr;
+    assign isLoadInstr = (instr[6:0] == 7'b0000011);
+    logic isStoreInstr;
+    assign isStoreInstr = (instr[6:0] == 7'b0100011);
+    logic isSYSTEMInstr;
+    assign isSYSTEMInstr = (instr[6:0] == 7'b1110011);
 
-    wire [31:0] Uimm={instr[31], instr[30:12], {12{1'b0}}};
-    wire [31:0] Iimm={{21{instr[31]}}, instr[30:20]};
-    wire [31:0] Simm={{21{instr[31]}}, instr[30:25],instr[11:7]};
-    wire [31:0] Bimm={{20{instr[31]}}, instr[7],instr[30:25],instr[11:8],1'b0};
-    wire [31:0] Jimm={{12{instr[31]}}, instr[19:12],instr[20],instr[30:21],1'b0};
+    logic [31:0] Uimm;
+    assign Uimm = {instr[31], instr[30:12], {12{1'b0}}};
+    logic [31:0] Iimm;
+    assign Iimm = {{21{instr[31]}}, instr[30:20]};
+    logic [31:0] Simm;
+    assign Simm = {{21{instr[31]}}, instr[30:25],instr[11:7]};
+    logic [31:0] Bimm;
+    assign Bimm = {{20{instr[31]}}, instr[7],instr[30:25],instr[11:8],1'b0};
+    logic [31:0] Jimm;
+    assign Jimm = {{12{instr[31]}}, instr[19:12],instr[20],instr[30:21],1'b0};
 
     // setting up the registers we use for instructions
-    wire [4:0] rs1Id = instr[19:15];
-    wire [4:0] rs2Id = instr[24:20];
-    wire [4:0] rdId  = instr[11:7];
+    logic [4:0] rs1Id;
+    assign rs1Id = instr[19:15];
+    logic [4:0] rs2Id;
+    assign rs2Id = instr[24:20];
+    logic [4:0] rdId;
+    assign rdId = instr[11:7];
     logic [31:0] rs1;
     logic [31:0] rs2;
 
 
-    wire [2:0] funct3 = instr[14:12]; 
-    wire [6:0] funct7 = instr[31:25];
+    logic [2:0] funct3;
+    assign funct3 = instr[14:12];
+    logic [6:0] funct7;
+    assign funct7 = instr[31:25];
 
     // setting up the registers for the CPU 
-    reg [31:0] cpuRegisters [0:31]; 
+    logic [31:0] cpuRegisters [0:31];
 
     // writeback register and signal indicating whether we should write back 
-    wire [31:0] writeBackData;
-    wire shouldWriteBack; // 0 if we shouldn't write back, 1 if we should. 
+    logic [31:0] writeBackData;
+    logic shouldWriteBack; // 0 if we shouldn't write back, 1 if we should.
     assign writeBackData = 32'd0;
     assign shouldWriteBack = 1'b0;
 
@@ -54,7 +74,7 @@ module CPU (
     localparam FETCH_INSTR = 0; 
     localparam FETCH_REGS = 1; 
     localparam EXECUTE = 2; 
-    reg [1:0] state = FETCH_INSTR; 
+    logic [1:0] state = FETCH_INSTR;
 
     always_ff @(posedge CLK) begin
         if (RESET) begin

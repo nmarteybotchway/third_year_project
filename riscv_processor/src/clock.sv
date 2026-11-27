@@ -8,7 +8,7 @@ module ClockDivider
 
     parameter integer SLOW = 1; 
     
-    reg[SLOW:0] slow_CLK = 0; 
+    logic [SLOW:0] slow_CLK = 0;
     always @(posedge CLK) begin 
         slow_CLK <= slow_CLK + 1;
     end 

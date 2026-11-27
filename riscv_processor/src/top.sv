@@ -1,10 +1,10 @@
 module top (
-    input  wire CLK,
-    input  wire RESET_N
+    input  logic CLK,
+    input  logic RESET_N
 );
     // Assert reset at configuration and on a button press.
     // Release it synchronously after two clock edges.
-    reg [1:0] reset_sync = 2'b11;
+    logic [1:0] reset_sync = 2'b11;
     always_ff @(posedge CLK or negedge RESET_N) begin
         if (!RESET_N)
             reset_sync <= 2'b11;
