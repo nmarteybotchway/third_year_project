@@ -11,4 +11,18 @@ package alu_pkg;
     ALU_OR, 
     ALU_AND
   } alu_operator;
+
+  typedef enum logic [2:0] {
+    MUL, 
+    MULH, 
+    MULHSU, 
+    MULHU
+  } multiplier_operator;
+
+  typedef enum logic [2:0] {
+    DIV, 
+    DIVU, 
+    REM, 
+    REMU
+  } division_operator;
 endpackage
