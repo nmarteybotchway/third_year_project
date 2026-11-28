@@ -10,8 +10,9 @@ SIM = verilator
 TOPLEVEL_LANG = verilog
 
 # List of Verilog source files.
-VERILOG_SOURCES = $(CURDIR)/../src/alu_pkg.sv \
+VERILOG_SOURCES = $(CURDIR)/../src/enums_pkg.sv \
                   $(CURDIR)/../src/alu.sv \
+                  $(CURDIR)/../src/multiplier.sv \
                   $(CURDIR)/../src/cpu.sv \
                   $(CURDIR)/../src/top.sv
 
@@ -35,7 +36,7 @@ test: test-alu sim
 
 test-alu:
 	$(MAKE) sim COCOTB_TOPLEVEL=alu COCOTB_TEST_MODULES=test_alu \
-	    VERILOG_SOURCES="$(CURDIR)/../src/alu_pkg.sv $(CURDIR)/../src/alu.sv" \
+	    VERILOG_SOURCES="$(CURDIR)/../src/enums_pkg.sv $(CURDIR)/../src/alu.sv" \
 	    SIM_BUILD=$(SIM_BUILD)/alu COCOTB_RESULTS_FILE=$(SIM_BUILD)/alu/results.xml
 
 # Include cocotb's build and simulation rules after defining the settings above.

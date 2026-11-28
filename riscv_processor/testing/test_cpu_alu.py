@@ -92,12 +92,29 @@ async def test_unsupported_encodings_leave_destination_unchanged(dut):
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 2
     cpu.cpuRegisters[5].value = 0xCAFEBABE
-    load_program(cpu, register_instruction(0, 1),
+    load_program(cpu, register_instruction(4, 1),
                  immediate_instruction(1, 0x23),
                  immediate_instruction(5, 0x423))
-    for name in ("MUL", "reserved SLLI encoding", "reserved right-shift encoding"):
+    for name in ("DIV", "reserved SLLI encoding", "reserved right-shift encoding"):
         await execute_instruction(dut)
         expect_register(cpu, 5, 0xCAFEBABE, name)
+
+
+@cocotb.test()
+async def test_multiply_writeback(dut):
+    cpu = await reset_cpu(dut)
+    cpu.cpuRegisters[1].value = 0xFFFFFFFD
+    cpu.cpuRegisters[2].value = 0x80000002
+    cases = [
+        ("MUL", 0, 0x7FFFFFFA),
+        ("MULH", 1, 0x00000001),
+        ("MULHSU", 2, 0xFFFFFFFE),
+        ("MULHU", 3, 0x80000000),
+    ]
+    load_program(cpu, *(register_instruction(funct3, 1) for _, funct3, _ in cases))
+    for name, _, expected in cases:
+        await execute_instruction(dut)
+        expect_register(cpu, 5, expected, name)
 
 
 @cocotb.test()

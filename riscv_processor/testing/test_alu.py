@@ -5,7 +5,7 @@ from cocotb.triggers import Timer
 
 
 class Op(IntEnum):
-    """Values from src/alu_pkg.sv."""
+    """Values from src/enums_pkg.sv."""
 
     ADD = 0
     SUB = 1

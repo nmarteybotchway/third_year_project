@@ -6,7 +6,7 @@ module CPU (
     input RXD, 
     output TXD
 ); 
-    import alu_pkg::*;
+    import enums_pkg::*;
 
     logic [31:0] MEM [0:255];
     logic [31:0] PC;
@@ -66,7 +66,9 @@ module CPU (
     alu_operator aluOp;
     // A valid ALU instruction can write its result during EXECUTE.
     logic isValidAluInstr;
-    logic [31:0] aluOperandB, writeBackData;
+    logic [31:0] aluOperandB, aluResult, mulResult, writeBackData;
+    multiplier_operator mulOp;
+    logic isMultiplyInstr;
 
     always_comb begin
         isValidAluInstr = isALURegInstr || isALUImmInstr;
@@ -107,8 +109,28 @@ module CPU (
         .operandA(rs1),
         .operandB(aluOperandB),
         .aluOp(aluOp),
-        .result(writeBackData)
+        .result(aluResult)
     );
+
+    // funct3 values 0 through 3 encode multiply; 4 through 7 encode divide/remainder.
+    assign isMultiplyInstr = isALURegInstr && (funct7 == 7'b0000001) && !funct3[2];
+    always_comb begin
+        case (funct3)
+            3'b001: mulOp = MULH;
+            3'b010: mulOp = MULHSU;
+            3'b011: mulOp = MULHU;
+            default: mulOp = MUL;
+        endcase
+    end
+
+    multiplier integerMultiplier (
+        .operandA(rs1),
+        .operandB(rs2),
+        .mulOp(mulOp),
+        .result(mulResult)
+    );
+
+    assign writeBackData = isMultiplyInstr ? mulResult : aluResult;
 
     localparam [31:0] NOP = 32'h00000013;
 
@@ -135,7 +157,7 @@ module CPU (
                 end 
                 EXECUTE: begin
                     // Write the result only when the destination is a writable register.
-                    if (isValidAluInstr && rdId != 0)
+                    if ((isValidAluInstr || isMultiplyInstr) && rdId != 0)
                         cpuRegisters[rdId] <= writeBackData;
                     if (!isSYSTEMInstr) begin 
                         PC <= PC + 1; 

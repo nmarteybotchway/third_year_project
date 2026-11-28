@@ -1,4 +1,4 @@
-package alu_pkg;
+package enums_pkg;
   typedef enum logic [3:0] {
     ALU_ADD, 
     ALU_SUB, 

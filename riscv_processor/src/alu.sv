@@ -1,10 +1,10 @@
 module alu (
     input  logic [31:0] operandA,
     input  logic [31:0] operandB,
-    input  alu_pkg::alu_operator aluOp,
+    input  enums_pkg::alu_operator aluOp,
     output logic [31:0] result
 );
-    import alu_pkg::*;
+    import enums_pkg::*;
 
     // Shared shifter for left, logical right, and arithmetic right shifts.
     logic shiftLeft;

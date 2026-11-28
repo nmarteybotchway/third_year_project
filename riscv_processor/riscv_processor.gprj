@@ -5,8 +5,9 @@
     <Version>5</Version>
     <Device name="GW5AST-138B" pn="GW5AST-LV138PG484AC1/I0">gw5ast138b-011</Device>
     <FileList>
-        <File path="src/alu_pkg.sv" type="file.verilog" enable="1"/>
+        <File path="src/enums_pkg.sv" type="file.verilog" enable="1"/>
         <File path="src/alu.sv" type="file.verilog" enable="1"/>
+        <File path="src/multiplier.sv" type="file.verilog" enable="1"/>
         <File path="src/cpu.sv" type="file.verilog" enable="1"/>
         <File path="src/top.sv" type="file.verilog" enable="1"/>
         <File path="src/top.cst" type="file.cst" enable="1"/>
