@@ -130,7 +130,7 @@ module CPU (
                 end 
                 FETCH_REGS: begin 
                     rs1 <= rs1Id == 0 ? 32'd0 : cpuRegisters[rs1Id];
-                    rs2 <= cpuRegisters[rs2Id];
+                    rs2 <= rs2Id == 0 ? 32'd0 : cpuRegisters[rs2Id];
                     state <= EXECUTE; 
                 end 
                 EXECUTE: begin

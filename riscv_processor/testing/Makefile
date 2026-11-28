@@ -18,16 +18,25 @@ VERILOG_SOURCES = $(CURDIR)/../src/alu_pkg.sv \
 # The name of the toplevel module/entity in your design.
 COCOTB_TOPLEVEL = top
 VERILOG_INCLUDE_DIRS = $(CURDIR)/../src
+CUSTOM_COMPILE_DEPS += Makefile
 
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,
 # so you can just specify the module name without the .py extension.
-COCOTB_TEST_MODULES = test_frontend
+COCOTB_TEST_MODULES = test_frontend,test_cpu_alu
 
 # Enable waveform generation.
 COMPILE_ARGS += --trace
 SIM_ARGS += --trace --trace-file $(SIM_BUILD)/dump.vcd
 
-# Includes cocotb's Makefiles which define the build and simulation flows for each supported simulator.
-# This must be included *after* all of the variables above are defined.
+.DEFAULT_GOAL := test
+.PHONY: test test-alu
+test: test-alu sim
+
+test-alu:
+	$(MAKE) sim COCOTB_TOPLEVEL=alu COCOTB_TEST_MODULES=test_alu \
+	    VERILOG_SOURCES="$(CURDIR)/../src/alu_pkg.sv $(CURDIR)/../src/alu.sv" \
+	    SIM_BUILD=$(SIM_BUILD)/alu COCOTB_RESULTS_FILE=$(SIM_BUILD)/alu/results.xml
+
+# Include cocotb's build and simulation rules after defining the settings above.
 include $(shell cocotb-config --makefiles)/Makefile.sim
