@@ -71,6 +71,20 @@ module CPU (
     division_operator divOp;
     logic isDivideInstr, divStart, divBusy, divDone;
     logic [31:0] divAluOperandA, divAluOperandB;
+    
+    // The predicate for branch instructions
+    logic takeBranch;
+    always_comb begin
+        case(funct3)
+        3'b000: takeBranch = (rs1 == rs2);
+        3'b001: takeBranch = (rs1 != rs2);
+        3'b100: takeBranch = (signed'(rs1) < signed'(rs2));
+        3'b101: takeBranch = (signed'(rs1) >= signed'(rs2));
+        3'b110: takeBranch = (rs1 < rs2);
+        3'b111: takeBranch = (rs1 >= rs2);
+        default: takeBranch = 1'b0;
+        endcase
+    end
 
     always_comb begin
         isValidAluInstr = isALURegInstr || isALUImmInstr;
@@ -159,10 +173,15 @@ module CPU (
         .done(divDone)
     );
 
-    logic [31:0] nextPC; 
-    assign nextPC = isJALInstr ? PC+Jimm : 
-                isJALRInstr ? ((rs1 + Iimm) & 32'hFFFFFFFE) :
-                PC + 4;
+    logic [31:0] nextPC;
+    always_comb begin
+        case (1'b1)
+            isJALInstr:  nextPC = PC + Jimm;
+            isJALRInstr: nextPC = (rs1 + Iimm) & 32'hFFFFFFFE;
+            (isBranchInstr && takeBranch): nextPC = PC+Bimm; 
+            default:     nextPC = PC + 32'd4;
+        endcase
+    end
 
     always_comb begin
         if (isJALInstr || isJALRInstr)
