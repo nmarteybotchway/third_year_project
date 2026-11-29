@@ -17,7 +17,7 @@ module CPU (
     logic isBranchInstr;
     assign isBranchInstr = (instr[6:0] == 7'b1100011);
     logic isJALRInstr;
-    assign isJALRInstr = (instr[6:0] == 7'b1100111);
+    assign isJALRInstr = (instr[6:0] == 7'b1100111) && (instr[14:12] == 3'b000);
     logic isJALInstr;
     assign isJALInstr = (instr[6:0] == 7'b1101111);
     logic isAUIPCInstr;
@@ -159,8 +159,23 @@ module CPU (
         .done(divDone)
     );
 
-    assign writeBackData = isDivideInstr ? divResult :
-                           isMultiplyInstr ? mulResult : aluResult;
+    logic [31:0] nextPC; 
+    assign nextPC = isJALInstr ? PC+Jimm : 
+                isJALRInstr ? ((rs1 + Iimm) & 32'hFFFFFFFE) :
+                PC + 4;
+
+    always_comb begin
+        if (isJALInstr || isJALRInstr)
+            writeBackData = PC + 32'd4;
+        else if (isDivideInstr)
+            writeBackData = divResult;
+        else if (isMultiplyInstr)
+            writeBackData = mulResult;
+        else if (isValidAluInstr)
+            writeBackData = aluResult;
+        else
+            writeBackData = 32'd0;
+    end
 
     localparam [31:0] NOP = 32'h00000013;
 
@@ -191,10 +206,10 @@ module CPU (
                 EXECUTE: begin
                     if (!isDivideInstr || divDone) begin
                         // Write the result only when the destination is a writable register.
-                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr) && rdId != 0)
+                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJALInstr || isJALRInstr) && rdId != 0)
                             cpuRegisters[rdId] <= writeBackData;
                         if (!isSYSTEMInstr)
-                            PC <= PC + 32'd4;
+                            PC <= nextPC;
                         state <= FETCH_INSTR;
                     end
                 end 
