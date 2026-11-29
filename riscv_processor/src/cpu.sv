@@ -1,5 +1,3 @@
-`include "clock.sv"
-
 module CPU (
     input CLK, 
     input RESET, 
@@ -66,9 +64,13 @@ module CPU (
     alu_operator aluOp;
     // A valid ALU instruction can write its result during EXECUTE.
     logic isValidAluInstr;
-    logic [31:0] aluOperandB, aluResult, mulResult, writeBackData;
+    logic [31:0] aluOperandB, aluResult, mulResult, divResult, writeBackData;
+    logic aluCarry;
     multiplier_operator mulOp;
     logic isMultiplyInstr;
+    division_operator divOp;
+    logic isDivideInstr, divStart, divBusy, divDone;
+    logic [31:0] divAluOperandA, divAluOperandB;
 
     always_comb begin
         isValidAluInstr = isALURegInstr || isALUImmInstr;
@@ -106,10 +108,11 @@ module CPU (
     assign aluOperandB = isALUImmInstr ? Iimm : rs2;
 
     alu integerAlu (
-        .operandA(rs1),
-        .operandB(aluOperandB),
-        .aluOp(aluOp),
-        .result(aluResult)
+        .operandA(divBusy ? divAluOperandA : rs1),
+        .operandB(divBusy ? divAluOperandB : aluOperandB),
+        .aluOp(divBusy ? ALU_SUB : aluOp),
+        .result(aluResult),
+        .carryOut(aluCarry)
     );
 
     // funct3 values 0 through 3 encode multiply; 4 through 7 encode divide/remainder.
@@ -130,7 +133,34 @@ module CPU (
         .result(mulResult)
     );
 
-    assign writeBackData = isMultiplyInstr ? mulResult : aluResult;
+    assign isDivideInstr = isALURegInstr && (funct7 == 7'b0000001) && funct3[2];
+    always_comb begin
+        case (funct3)
+            3'b101: divOp = DIVU;
+            3'b110: divOp = REM;
+            3'b111: divOp = REMU;
+            default: divOp = DIV;
+        endcase
+    end
+
+    divider integerDivider (
+        .clk(CLK),
+        .reset(RESET),
+        .start(divStart),
+        .operandA(rs1),
+        .operandB(rs2),
+        .divOp(divOp),
+        .aluOperandA(divAluOperandA),
+        .aluOperandB(divAluOperandB),
+        .difference(aluResult),
+        .carry(aluCarry),
+        .result(divResult),
+        .busy(divBusy),
+        .done(divDone)
+    );
+
+    assign writeBackData = isDivideInstr ? divResult :
+                           isMultiplyInstr ? mulResult : aluResult;
 
     localparam [31:0] NOP = 32'h00000013;
 
@@ -138,6 +168,8 @@ module CPU (
     localparam FETCH_REGS = 1; 
     localparam EXECUTE = 2; 
     logic [1:0] state = FETCH_INSTR;
+    // During the done pulse, retire the instruction without starting it again.
+    assign divStart = (state == EXECUTE) && isDivideInstr && !divBusy && !divDone;
 
     always_ff @(posedge CLK) begin
         if (RESET) begin
@@ -156,13 +188,14 @@ module CPU (
                     state <= EXECUTE; 
                 end 
                 EXECUTE: begin
-                    // Write the result only when the destination is a writable register.
-                    if ((isValidAluInstr || isMultiplyInstr) && rdId != 0)
-                        cpuRegisters[rdId] <= writeBackData;
-                    if (!isSYSTEMInstr) begin 
-                        PC <= PC + 1; 
-                    end 
-                    state <= FETCH_INSTR; 
+                    if (!isDivideInstr || divDone) begin
+                        // Write the result only when the destination is a writable register.
+                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr) && rdId != 0)
+                            cpuRegisters[rdId] <= writeBackData;
+                        if (!isSYSTEMInstr)
+                            PC <= PC + 1;
+                        state <= FETCH_INSTR;
+                    end
                 end 
             endcase
         end

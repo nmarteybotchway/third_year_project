@@ -92,10 +92,11 @@ async def test_unsupported_encodings_leave_destination_unchanged(dut):
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 2
     cpu.cpuRegisters[5].value = 0xCAFEBABE
-    load_program(cpu, register_instruction(4, 1),
+    load_program(cpu, register_instruction(0, 2),
                  immediate_instruction(1, 0x23),
                  immediate_instruction(5, 0x423))
-    for name in ("DIV", "reserved SLLI encoding", "reserved right-shift encoding"):
+    for name in ("reserved register encoding", "reserved SLLI encoding",
+                 "reserved right-shift encoding"):
         await execute_instruction(dut)
         expect_register(cpu, 5, 0xCAFEBABE, name)
 

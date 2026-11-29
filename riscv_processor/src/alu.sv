@@ -2,7 +2,8 @@ module alu (
     input  logic [31:0] operandA,
     input  logic [31:0] operandB,
     input  enums_pkg::alu_operator aluOp,
-    output logic [31:0] result
+    output logic [31:0] result,
+    output logic carryOut
 );
     import enums_pkg::*;
 
@@ -40,8 +41,9 @@ module alu (
     // Keep the carry-out in bit 32 for the unsigned comparison.
     assign additiveResult = {1'b0, operandA} + {1'b0, adjustedOperandB} +
                             {32'b0, performSubtract};
+    assign carryOut = additiveResult[32];
     // An unsigned subtraction borrows when A is less than B, clearing carry-out.
-    assign unsignedLessThan = ~additiveResult[32];
+    assign unsignedLessThan = ~carryOut;
     assign signedLessThan = (operandA[31] ^ operandB[31])
                             ? operandA[31] : additiveResult[31];
 

@@ -25,4 +25,12 @@ package enums_pkg;
     REM, 
     REMU
   } division_operator;
+
+    typedef enum logic [2:0] {
+        IDLE,
+        PREPARE_A,
+        PREPARE_B,
+        DIVIDE,
+        FINISH
+    } division_state;
 endpackage
