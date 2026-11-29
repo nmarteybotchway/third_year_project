@@ -43,7 +43,7 @@ async def finish_division(dut, pc, rd, old_value, label):
         raise AssertionError(f"{label}: no done pulse within {MAX_DIVIDER_CYCLES} cycles")
 
     await step(dut)  # CPU retires the divide and writes back the saved result.
-    assert int(cpu.PC.value) == pc + 1, f"{label}: PC did not advance once"
+    assert int(cpu.PC.value) == pc + 4, f"{label}: PC did not advance one instruction"
     assert int(cpu.divDone.value) == 0, f"{label}: done lasted more than one cycle"
     assert int(cpu.divBusy.value) == 0, f"{label}: divider did not return to idle"
 
@@ -86,7 +86,7 @@ async def test_divide_and_remainder_boundaries(dut):
             cpu.cpuRegisters[rd].value = sentinel
             case_label = f"{label} ({kind})"
             await start_division(dut, case_label)
-            await finish_division(dut, 2 * index + offset, rd, sentinel, case_label)
+            await finish_division(dut, 4 * (2 * index + offset), rd, sentinel, case_label)
             expect_register(cpu, rd, expected, case_label)
 
 
@@ -104,7 +104,7 @@ async def test_divide_stalls_until_dependent_writeback(dut):
 
     await execute_instruction(dut)
     expect_register(cpu, 6, 3, "ADDI reading the DIV result")
-    assert int(cpu.PC.value) == 2
+    assert int(cpu.PC.value) == 8
 
 
 @cocotb.test()

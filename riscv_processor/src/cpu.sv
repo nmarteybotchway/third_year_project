@@ -179,7 +179,8 @@ module CPU (
         end else begin 
             case(state) 
                 FETCH_INSTR: begin 
-                    instr <= MEM[PC]; 
+                    // The 256-word instruction memory covers the first 1024 bytes.
+                    instr <= (PC[31:10] == 0) ? MEM[PC[9:2]] : 32'd0;
                     state <= FETCH_REGS; 
                 end 
                 FETCH_REGS: begin 
@@ -193,7 +194,7 @@ module CPU (
                         if ((isValidAluInstr || isMultiplyInstr || isDivideInstr) && rdId != 0)
                             cpuRegisters[rdId] <= writeBackData;
                         if (!isSYSTEMInstr)
-                            PC <= PC + 1;
+                            PC <= PC + 32'd4;
                         state <= FETCH_INSTR;
                     end
                 end 

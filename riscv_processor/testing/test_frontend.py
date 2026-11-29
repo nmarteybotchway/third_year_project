@@ -29,7 +29,7 @@ def expect_fetch(cpu, address, word):
     pc = int(cpu.PC.value)
     actual = int(cpu.instr.value)
     assert pc == address and actual == word, (
-        f"Expected MEM[{address}] = 0x{word:08X}, "
+        f"Expected instruction at byte address {address} to be 0x{word:08X}, "
         f"got PC={pc}, instr=0x{actual:08X}"
     )
     assert int(cpu.state.value) == FETCH_REGS
@@ -43,7 +43,7 @@ async def test_reset_restores_fetch_state(dut):
     expect_fetch(cpu, 0, 0x00108293)
     await step(dut)
     await step(dut)
-    assert int(cpu.PC.value) == 1, "Expected PC to advance before testing reset"
+    assert int(cpu.PC.value) == 4, "Expected PC to advance before testing reset"
 
     dut.RESET_N.value = 0
     await step(dut)
@@ -69,7 +69,7 @@ async def test_fetch_reads_two_consecutive_words(dut):
     assert int(cpu.state.value) == FETCH_INSTR, "Execute should lead back to fetch"
 
     await step(dut)
-    expect_fetch(cpu, 1, second)
+    expect_fetch(cpu, 4, second)
 
 
 @cocotb.test()
