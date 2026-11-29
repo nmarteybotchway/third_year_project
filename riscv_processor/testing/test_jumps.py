@@ -5,6 +5,7 @@ from test_frontend import NOP, reset_cpu
 
 
 def jal(rd, offset):
+    """Encode JAL with a destination register and a signed byte offset."""
     assert -(1 << 20) <= offset < (1 << 20) and offset % 2 == 0
     immediate = offset & 0x1FFFFF
     return (
@@ -18,17 +19,20 @@ def jal(rd, offset):
 
 
 def jalr(rd, rs1, offset=0, *, funct3=0):
+    """Encode JALR, optionally overriding funct3 to make a reserved encoding."""
     assert -2048 <= offset <= 2047
     return (offset & 0xFFF) << 20 | rs1 << 15 | funct3 << 12 | rd << 7 | 0x67
 
 
 def expect_pc(cpu, expected, instruction):
+    """Check the current byte address and identify the instruction on failure."""
     actual = int(cpu.PC.value)
     assert actual == expected, f"{instruction}: expected PC=0x{expected:X}, got 0x{actual:X}"
 
 
 @cocotb.test()
 async def test_jal_call_and_jalr_return(dut):
+    """Check the link, function body, and continuation of a call and return."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[0].value = 99  # A write to x0 must leave the backing slot alone.
     cpu.cpuRegisters[1].value = 0xFFFFFFFF
@@ -60,6 +64,7 @@ async def test_jal_call_and_jalr_return(dut):
 
 @cocotb.test()
 async def test_jal_backward(dut):
+    """Check that JAL sign-extends a negative offset and saves the next address."""
     cpu = await reset_cpu(dut)
     load_program(cpu, NOP, NOP, jal(5, -8))
 
@@ -72,6 +77,7 @@ async def test_jal_backward(dut):
 
 @cocotb.test()
 async def test_jalr_clears_bit_zero_after_addition(dut):
+    """Check that JALR masks an odd target after adding the signed offset."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[2].value = 16
     load_program(
@@ -93,6 +99,7 @@ async def test_jalr_clears_bit_zero_after_addition(dut):
 
 @cocotb.test()
 async def test_reserved_jalr_encoding_does_not_jump_or_link(dut):
+    """Check that a reserved JALR encoding advances without writing a link."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[2].value = 12
     cpu.cpuRegisters[5].value = 0xCAFEBABE

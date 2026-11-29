@@ -15,10 +15,12 @@ DIV, DIVU, REM, REMU = 4, 5, 6, 7
 
 
 def divide_instruction(funct3, *, rd=5):
+    """Encode an RV32M divide or remainder instruction using its funct3 field."""
     return register_instruction(funct3, funct7=1, rd=rd)
 
 
 async def start_division(dut, label):
+    """Fetch the instruction, capture its operands, and check the divider start pulse."""
     cpu = dut.cpu
     await step(dut)  # Fetch
     await step(dut)  # Read registers
@@ -30,6 +32,7 @@ async def start_division(dut, label):
 
 
 async def finish_division(dut, pc, rd, old_value, label):
+    """Wait for done, checking that the PC and destination hold until retirement."""
     cpu = dut.cpu
     for _ in range(MAX_DIVIDER_CYCLES):
         assert int(cpu.PC.value) == pc, f"{label}: PC advanced before writeback"
@@ -50,6 +53,7 @@ async def finish_division(dut, pc, rd, old_value, label):
 
 @cocotb.test()
 async def test_divide_and_remainder_boundaries(dut):
+    """Check all divide and remainder variants, including zero divisors and overflow."""
     cpu = await reset_cpu(dut)
     # Label, signed operation, dividend, divisor, quotient, remainder.
     cases = [
@@ -92,6 +96,7 @@ async def test_divide_and_remainder_boundaries(dut):
 
 @cocotb.test()
 async def test_divide_stalls_until_dependent_writeback(dut):
+    """Check that a dependent ADDI reads the result after DIV writes it back."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 3
@@ -109,6 +114,7 @@ async def test_divide_stalls_until_dependent_writeback(dut):
 
 @cocotb.test()
 async def test_reset_aborts_busy_division(dut):
+    """Reset an active divider and check for a late completion or writeback."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 3

@@ -4,26 +4,31 @@ from test_frontend import reset_cpu, step
 
 
 def register_instruction(funct3, funct7=0, *, rd=5, rs1=1, rs2=2):
+    """Encode a register-register instruction from its function and register fields."""
     return (funct7 << 25 | rs2 << 20 | rs1 << 15 |
             funct3 << 12 | rd << 7 | 0x33)
 
 
 def immediate_instruction(funct3, immediate, *, rd=5, rs1=1):
+    """Encode an ALU-immediate instruction with a 12-bit immediate."""
     return ((immediate & 0xFFF) << 20 | rs1 << 15 |
             funct3 << 12 | rd << 7 | 0x13)
 
 
 def load_program(cpu, *instructions):
+    """Load instruction words into memory starting at byte address zero."""
     for address, instruction in enumerate(instructions):
         cpu.MEM[address].value = instruction
 
 
 async def execute_instruction(dut):
+    """Step an instruction that completes in one execute cycle through all three stages."""
     for _ in range(3):  # Fetch, register read, and execute/writeback.
         await step(dut)
 
 
 def expect_register(cpu, index, expected, instruction):
+    """Check the contents of a register and identify the instruction on failure."""
     actual = int(cpu.cpuRegisters[index].value)
     assert actual == expected, (
         f"{instruction}: expected x{index}=0x{expected:08X}, got 0x{actual:08X}"
@@ -32,6 +37,7 @@ def expect_register(cpu, index, expected, instruction):
 
 @cocotb.test()
 async def test_register_and_immediate_operands(dut):
+    """Check that ADD reads a register and ADDI uses the encoded immediate."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 2
@@ -45,6 +51,7 @@ async def test_register_and_immediate_operands(dut):
 
 @cocotb.test()
 async def test_dependent_writeback(dut):
+    """Check zero writeback and that later instructions read an earlier result."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 11
     cpu.cpuRegisters[2].value = 99
@@ -64,6 +71,7 @@ async def test_dependent_writeback(dut):
 
 @cocotb.test()
 async def test_x0_reads(dut):
+    """Check that both read ports return zero for x0 even if its backing slot is nonzero."""
     cpu = await reset_cpu(dut)
     # Poison the backing slot to verify both read ports supply architectural zero.
     cpu.cpuRegisters[0].value = 99
@@ -79,6 +87,7 @@ async def test_x0_reads(dut):
 
 @cocotb.test()
 async def test_x0_discards_writes(dut):
+    """Check that an instruction targeting x0 leaves its backing slot alone."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[0].value = 99
     load_program(cpu, immediate_instruction(0, 123, rd=0, rs1=0))
@@ -88,6 +97,7 @@ async def test_x0_discards_writes(dut):
 
 @cocotb.test()
 async def test_unsupported_encodings_leave_destination_unchanged(dut):
+    """Check that reserved instruction encodings leave the destination unchanged."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 2
@@ -103,6 +113,7 @@ async def test_unsupported_encodings_leave_destination_unchanged(dut):
 
 @cocotb.test()
 async def test_multiply_writeback(dut):
+    """Check the low and high product results for all four multiply instructions."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 0xFFFFFFFD
     cpu.cpuRegisters[2].value = 0x80000002
@@ -120,6 +131,7 @@ async def test_multiply_writeback(dut):
 
 @cocotb.test()
 async def test_addi_immediate_boundaries(dut):
+    """Check ADDI at both immediate limits and across signed overflow."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 0x7FFFFFFF
     cases = [
@@ -136,6 +148,7 @@ async def test_addi_immediate_boundaries(dut):
 
 @cocotb.test()
 async def test_all_alu_instruction_encodings(dut):
+    """Execute every base ALU encoding and check its destination register."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 0x80000001
     cpu.cpuRegisters[2].value = 0x103

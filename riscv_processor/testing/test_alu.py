@@ -20,12 +20,14 @@ class Op(IntEnum):
 
 
 async def expect_result(dut, expected):
+    """Let the combinational ALU settle, then check its result."""
     await Timer(1, unit="ns")
     actual = int(dut.result.value)
     assert actual == expected, f"Expected 0x{expected:08X}, got 0x{actual:08X}"
 
 
 async def check_cases(dut, cases):
+    """Drive each ALU input vector and report the operands if it fails."""
     for op, a, b, expected in cases:
         dut.aluOp.value = op.value
         dut.operandA.value = a
@@ -38,6 +40,7 @@ async def check_cases(dut, cases):
 
 @cocotb.test()
 async def test_result_updates(dut):
+    """Check that changing either operand or the operation updates the result."""
     dut.aluOp.value = Op.ADD.value
     dut.operandA.value = 7
     dut.operandB.value = 2
@@ -55,6 +58,7 @@ async def test_result_updates(dut):
 
 @cocotb.test()
 async def test_shifts(dut):
+    """Check shift direction, sign fill, and masking of the shift amount."""
     await check_cases(dut, [
         (Op.SLL, 1, 31, 0x80000000),
         (Op.SRL, 0x80000000, 1, 0x40000000),
@@ -72,6 +76,7 @@ async def test_shifts(dut):
 
 @cocotb.test()
 async def test_comparisons(dut):
+    """Check that signed and unsigned comparisons interpret the sign bit correctly."""
     await check_cases(dut, [
         (Op.SLT, 0x80000000, 1, 1),
         (Op.SLTU, 0x80000000, 1, 0),
@@ -87,6 +92,7 @@ async def test_comparisons(dut):
 
 @cocotb.test()
 async def test_arithmetic_and_bitwise(dut):
+    """Check 32-bit wraparound and the three bitwise operations."""
     await check_cases(dut, [
         (Op.ADD, 0xFFFFFFFF, 1, 0),
         (Op.SUB, 0, 1, 0xFFFFFFFF),
