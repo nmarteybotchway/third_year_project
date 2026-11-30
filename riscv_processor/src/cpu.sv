@@ -190,6 +190,10 @@ module CPU (
             writeBackData = divResult;
         else if (isMultiplyInstr)
             writeBackData = mulResult;
+        else if (isLUIInstr) 
+            writeBackData = Uimm; 
+        else if (isAUIPCInstr)
+            writeBackData = PC + Uimm; 
         else if (isValidAluInstr)
             writeBackData = aluResult;
         else
@@ -225,7 +229,7 @@ module CPU (
                 EXECUTE: begin
                     if (!isDivideInstr || divDone) begin
                         // Write the result only when the destination is a writable register.
-                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJALInstr || isJALRInstr) && rdId != 0)
+                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJALInstr || isJALRInstr || isLUIInstr || isAUIPCInstr) && rdId != 0)
                             cpuRegisters[rdId] <= writeBackData;
                         if (!isSYSTEMInstr)
                             PC <= nextPC;

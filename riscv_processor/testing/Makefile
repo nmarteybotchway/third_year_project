@@ -25,7 +25,7 @@ CUSTOM_COMPILE_DEPS += Makefile
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,
 # so you can just specify the module name without the .py extension.
-COCOTB_TEST_MODULES = test_frontend,test_cpu_alu,test_divider,test_jumps,test_branches
+COCOTB_TEST_MODULES = test_frontend,test_cpu_alu,test_divider,test_jumps,test_branches,test_upper_immediates
 
 # Enable waveform generation.
 COMPILE_ARGS += --trace
