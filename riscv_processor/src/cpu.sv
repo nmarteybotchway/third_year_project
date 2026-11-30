@@ -1,50 +1,50 @@
 module CPU (
-    input CLK, 
-    input RESET, 
-    input RXD, 
-    output TXD,
-    output logic [31:0] address_to_read,
-    output logic read_mem,
-    input  logic [31:0] read_data
+    input clk,
+    input reset,
+    input rxd,
+    output txd,
+    output logic [31:0] addressToRead,
+    output logic readMem,
+    input  logic [31:0] readData
 ); 
     import enums_pkg::*;
 
-    logic [31:0] PC;
+    logic [31:0] pc;
     logic [31:0] instr;
     
-    logic isALURegInstr;
-    assign isALURegInstr = (instr[6:0] == 7'b0110011);
-    logic isALUImmInstr;
-    assign isALUImmInstr = (instr[6:0] == 7'b0010011);
+    logic isAluRegInstr;
+    assign isAluRegInstr = (instr[6:0] == 7'b0110011);
+    logic isAluImmInstr;
+    assign isAluImmInstr = (instr[6:0] == 7'b0010011);
     logic isBranchInstr;
     assign isBranchInstr = (instr[6:0] == 7'b1100011);
-    logic isJALRInstr;
-    assign isJALRInstr = (instr[6:0] == 7'b1100111) && (instr[14:12] == 3'b000);
-    logic isJALInstr;
-    assign isJALInstr = (instr[6:0] == 7'b1101111);
-    logic isAUIPCInstr;
-    assign isAUIPCInstr = (instr[6:0] == 7'b0010111);
-    logic isLUIInstr;
-    assign isLUIInstr = (instr[6:0] == 7'b0110111);
+    logic isJalrInstr;
+    assign isJalrInstr = (instr[6:0] == 7'b1100111) && (instr[14:12] == 3'b000);
+    logic isJalInstr;
+    assign isJalInstr = (instr[6:0] == 7'b1101111);
+    logic isAuipcInstr;
+    assign isAuipcInstr = (instr[6:0] == 7'b0010111);
+    logic isLuiInstr;
+    assign isLuiInstr = (instr[6:0] == 7'b0110111);
     logic isLoadInstr;
     assign isLoadInstr = (instr[6:0] == 7'b0000011) &&
                          ((instr[14:12] <= 3'b010) ||
                           (instr[14:12] == 3'b100) || (instr[14:12] == 3'b101));
     logic isStoreInstr;
     assign isStoreInstr = (instr[6:0] == 7'b0100011);
-    logic isSYSTEMInstr;
-    assign isSYSTEMInstr = (instr[6:0] == 7'b1110011);
+    logic isSystemInstr;
+    assign isSystemInstr = (instr[6:0] == 7'b1110011);
 
-    logic [31:0] Uimm;
-    assign Uimm = {instr[31], instr[30:12], {12{1'b0}}};
-    logic [31:0] Iimm;
-    assign Iimm = {{21{instr[31]}}, instr[30:20]};
-    logic [31:0] Simm;
-    assign Simm = {{21{instr[31]}}, instr[30:25],instr[11:7]};
-    logic [31:0] Bimm;
-    assign Bimm = {{20{instr[31]}}, instr[7],instr[30:25],instr[11:8],1'b0};
-    logic [31:0] Jimm;
-    assign Jimm = {{12{instr[31]}}, instr[19:12],instr[20],instr[30:21],1'b0};
+    logic [31:0] uImm;
+    assign uImm = {instr[31], instr[30:12], {12{1'b0}}};
+    logic [31:0] iImm;
+    assign iImm = {{21{instr[31]}}, instr[30:20]};
+    logic [31:0] sImm;
+    assign sImm = {{21{instr[31]}}, instr[30:25],instr[11:7]};
+    logic [31:0] bImm;
+    assign bImm = {{20{instr[31]}}, instr[7],instr[30:25],instr[11:8],1'b0};
+    logic [31:0] jImm;
+    assign jImm = {{12{instr[31]}}, instr[19:12],instr[20],instr[30:21],1'b0};
 
     // setting up the registers we use for instructions
     logic [4:0] rs1Id;
@@ -91,11 +91,11 @@ module CPU (
     end
 
     always_comb begin
-        isValidAluInstr = isALURegInstr || isALUImmInstr;
+        isValidAluInstr = isAluRegInstr || isAluImmInstr;
         case (funct3)
             3'b000: begin
                 aluOp = ALU_ADD;
-                if (isALURegInstr && funct7 == 7'b0100000)
+                if (isAluRegInstr && funct7 == 7'b0100000)
                     aluOp = ALU_SUB;
             end
             3'b001: aluOp = ALU_SLL;
@@ -116,14 +116,14 @@ module CPU (
         endcase
 
         // Register operations and immediate shifts encode an operation in funct7.
-        if (isALURegInstr || (isALUImmInstr && (funct3 == 3'b001 || funct3 == 3'b101)))
+        if (isAluRegInstr || (isAluImmInstr && (funct3 == 3'b001 || funct3 == 3'b101)))
             isValidAluInstr = (funct7 == 7'b0000000) ||
                               (funct7 == 7'b0100000 &&
                                (aluOp == ALU_SUB || aluOp == ALU_SRA));
     end
 
     // For shift immediates, the shifter consumes only the low five bits.
-    assign aluOperandB = isALUImmInstr ? Iimm : rs2;
+    assign aluOperandB = isAluImmInstr ? iImm : rs2;
 
     alu integerAlu (
         .operandA(divBusy ? divAluOperandA : rs1),
@@ -134,7 +134,7 @@ module CPU (
     );
 
     // funct3 values 0 through 3 encode multiply; 4 through 7 encode divide/remainder.
-    assign isMultiplyInstr = isALURegInstr && (funct7 == 7'b0000001) && !funct3[2];
+    assign isMultiplyInstr = isAluRegInstr && (funct7 == 7'b0000001) && !funct3[2];
     always_comb begin
         case (funct3)
             3'b001: mulOp = MULH;
@@ -151,7 +151,7 @@ module CPU (
         .result(mulResult)
     );
 
-    assign isDivideInstr = isALURegInstr && (funct7 == 7'b0000001) && funct3[2];
+    assign isDivideInstr = isAluRegInstr && (funct7 == 7'b0000001) && funct3[2];
     always_comb begin
         case (funct3)
             3'b101: divOp = DIVU;
@@ -162,8 +162,8 @@ module CPU (
     end
 
     divider integerDivider (
-        .clk(CLK),
-        .reset(RESET),
+        .clk(clk),
+        .reset(reset),
         .start(divStart),
         .operandA(rs1),
         .operandB(rs2),
@@ -177,27 +177,27 @@ module CPU (
         .done(divDone)
     );
 
-    logic [31:0] nextPC;
+    logic [31:0] nextPc;
     always_comb begin
         case (1'b1)
-            isJALInstr:  nextPC = PC + Jimm;
-            isJALRInstr: nextPC = (rs1 + Iimm) & 32'hFFFFFFFE;
-            (isBranchInstr && takeBranch): nextPC = PC+Bimm; 
-            default:     nextPC = PC + 32'd4;
+            isJalInstr:  nextPc = pc + jImm;
+            isJalrInstr: nextPc = (rs1 + iImm) & 32'hFFFFFFFE;
+            (isBranchInstr && takeBranch): nextPc = pc+bImm;
+            default:     nextPc = pc + 32'd4;
         endcase
     end
 
     always_comb begin
-        if (isJALInstr || isJALRInstr)
-            writeBackData = PC + 32'd4;
+        if (isJalInstr || isJalrInstr)
+            writeBackData = pc + 32'd4;
         else if (isDivideInstr)
             writeBackData = divResult;
         else if (isMultiplyInstr)
             writeBackData = mulResult;
-        else if (isLUIInstr) 
-            writeBackData = Uimm; 
-        else if (isAUIPCInstr)
-            writeBackData = PC + Uimm; 
+        else if (isLuiInstr)
+            writeBackData = uImm;
+        else if (isAuipcInstr)
+            writeBackData = pc + uImm;
         else if (isValidAluInstr)
             writeBackData = aluResult;
         else
@@ -217,22 +217,22 @@ module CPU (
     logic [2:0] state = FETCH_INSTR;
     logic [31:0] loadAddress, loadData;
 
-    assign loadAddress = rs1 + Iimm;
-    assign address_to_read = (state == LOAD) ? loadAddress : PC;
-    assign read_mem = ((state == FETCH_INSTR) || (state == LOAD)) && !RESET;
+    assign loadAddress = rs1 + iImm;
+    assign addressToRead = (state == LOAD) ? loadAddress : pc;
+    assign readMem = ((state == FETCH_INSTR) || (state == LOAD)) && !reset;
 
     load_store_unit loadStoreUnit (
         .address(loadAddress),
-        .memReadData(read_data),
+        .memReadData(readData),
         .funct3(funct3),
         .loadData(loadData)
     );
     // During the done pulse, retire the instruction without starting it again.
     assign divStart = (state == EXECUTE) && isDivideInstr && !divBusy && !divDone;
 
-    always_ff @(posedge CLK) begin
-        if (RESET) begin
-            PC <= 0; 
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            pc <= 0;
             state <= FETCH_INSTR; 
             instr <= NOP; 
         end else begin 
@@ -241,7 +241,7 @@ module CPU (
                     state <= WAIT_INSTR;
                 end
                 WAIT_INSTR: begin
-                    instr <= read_data;
+                    instr <= readData;
                     state <= FETCH_REGS;
                 end
                 FETCH_REGS: begin 
@@ -254,10 +254,10 @@ module CPU (
                         state <= LOAD;
                     end else if (!isDivideInstr || divDone) begin
                         // Write the result only when the destination is a writable register.
-                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJALInstr || isJALRInstr || isLUIInstr || isAUIPCInstr) && rdId != 0)
+                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJalInstr || isJalrInstr || isLuiInstr || isAuipcInstr) && rdId != 0)
                             cpuRegisters[rdId] <= writeBackData;
-                        if (!isSYSTEMInstr)
-                            PC <= nextPC;
+                        if (!isSystemInstr)
+                            pc <= nextPc;
                         state <= FETCH_INSTR;
                     end
                 end 
@@ -267,7 +267,7 @@ module CPU (
                 WAIT_DATA: begin
                     if (rdId != 0)
                         cpuRegisters[rdId] <= loadData;
-                    PC <= PC + 32'd4;
+                    pc <= pc + 32'd4;
                     state <= FETCH_INSTR;
                 end
                 default: state <= FETCH_INSTR;

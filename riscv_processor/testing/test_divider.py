@@ -36,7 +36,7 @@ async def finish_division(dut, pc, rd, old_value, label):
     """Wait for done, checking that the PC and destination hold until retirement."""
     cpu = dut.cpu
     for _ in range(MAX_DIVIDER_CYCLES):
-        assert int(cpu.PC.value) == pc, f"{label}: PC advanced before writeback"
+        assert int(cpu.pc.value) == pc, f"{label}: PC advanced before writeback"
         expect_register(cpu, rd, old_value, f"{label}: before writeback")
         assert int(cpu.divStart.value) == 0, f"{label}: divider restarted"
         if int(cpu.divDone.value):
@@ -47,7 +47,7 @@ async def finish_division(dut, pc, rd, old_value, label):
         raise AssertionError(f"{label}: no done pulse within {MAX_DIVIDER_CYCLES} cycles")
 
     await step(dut)  # CPU retires the divide and writes back the saved result.
-    assert int(cpu.PC.value) == pc + 4, f"{label}: PC did not advance one instruction"
+    assert int(cpu.pc.value) == pc + 4, f"{label}: PC did not advance one instruction"
     assert int(cpu.divDone.value) == 0, f"{label}: done lasted more than one cycle"
     assert int(cpu.divBusy.value) == 0, f"{label}: divider did not return to idle"
 
@@ -110,7 +110,7 @@ async def test_divide_stalls_until_dependent_writeback(dut):
 
     await execute_instruction(dut)
     expect_register(cpu, 6, 3, "ADDI reading the DIV result")
-    assert int(cpu.PC.value) == 8
+    assert int(cpu.pc.value) == 8
 
 
 @cocotb.test()
@@ -130,7 +130,7 @@ async def test_reset_aborts_busy_division(dut):
     await reset_cpu(dut)
     assert int(cpu.divBusy.value) == 0, "Divider stayed busy after reset"
     assert int(cpu.divDone.value) == 0, "Reset reported an aborted operation as done"
-    assert int(cpu.PC.value) == 0
+    assert int(cpu.pc.value) == 0
     expect_register(cpu, 5, 99, "Aborted DIV")
 
     # Fetch only NOPs for long enough that a stale operation would have completed.

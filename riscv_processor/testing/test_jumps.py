@@ -26,7 +26,7 @@ def jalr(rd, rs1, offset=0, *, funct3=0):
 
 def expect_pc(cpu, expected, instruction):
     """Check the current byte address and identify the instruction on failure."""
-    actual = int(cpu.PC.value)
+    actual = int(cpu.pc.value)
     assert actual == expected, f"{instruction}: expected PC=0x{expected:X}, got 0x{actual:X}"
 
 

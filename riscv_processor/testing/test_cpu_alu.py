@@ -18,7 +18,7 @@ def immediate_instruction(funct3, immediate, *, rd=5, rs1=1):
 def load_program(dut, *instructions):
     """Load instruction words into memory starting at byte address zero."""
     for address, instruction in enumerate(instructions):
-        dut.instruction_memory.MEM[address].value = instruction
+        dut.instructionMemory.mem[address].value = instruction
 
 
 async def execute_instruction(dut):
