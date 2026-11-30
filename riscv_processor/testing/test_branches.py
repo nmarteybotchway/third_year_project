@@ -38,7 +38,7 @@ async def check_branch(dut, name, funct3, a, b, *, taken):
     cpu.cpuRegisters[8].value = 0xCAFEBABE
     cpu.cpuRegisters[5].value = 0
     load_program(
-        cpu,
+        dut,
         NOP,                                      # 0x00
         branch(funct3, 8),                        # 0x04
         immediate_instruction(0, 1, rd=5, rs1=0),  # 0x08: fall-through
@@ -102,7 +102,7 @@ async def test_backward_branch_loop(dut):
     """Check a negative offset by taking a loop branch once and then exiting."""
     cpu = await reset_cpu(dut)
     load_program(
-        cpu,
+        dut,
         immediate_instruction(0, 2, rd=1, rs1=0),   # 0x00: initialize counter
         immediate_instruction(0, -1, rd=1, rs1=1),  # 0x04: decrement
         branch(BNE, -4, rs1=1, rs2=0),              # 0x08: loop while nonzero
@@ -126,7 +126,7 @@ async def test_backward_branch_loop(dut):
 async def test_zero_offset_branch(dut):
     """Check that a taken branch with a zero offset returns to itself."""
     cpu = await reset_cpu(dut)
-    load_program(cpu, NOP, branch(BEQ, 0, rs1=0, rs2=0))
+    load_program(dut, NOP, branch(BEQ, 0, rs1=0, rs2=0))
     await execute_instruction(dut)
     await execute_instruction(dut)
     expect_pc(cpu, 4, "Taken BEQ with zero offset")
@@ -136,7 +136,7 @@ async def test_zero_offset_branch(dut):
 async def test_reserved_branch_encodings_fall_through(dut):
     """Check that neither reserved funct3 encoding takes a branch."""
     cpu = await reset_cpu(dut)
-    load_program(cpu, branch(0b010, 8), branch(0b011, 8))
+    load_program(dut, branch(0b010, 8), branch(0b011, 8))
     for expected_pc in (4, 8):
         await execute_instruction(dut)
         expect_pc(cpu, expected_pc, "Reserved branch encoding")

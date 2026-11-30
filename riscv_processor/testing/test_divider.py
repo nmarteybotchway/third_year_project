@@ -22,7 +22,8 @@ def divide_instruction(funct3, *, rd=5):
 async def start_division(dut, label):
     """Fetch the instruction, capture its operands, and check the divider start pulse."""
     cpu = dut.cpu
-    await step(dut)  # Fetch
+    await step(dut)  # Request the instruction
+    await step(dut)  # Capture the memory response
     await step(dut)  # Read registers
     assert int(cpu.divStart.value) == 1, f"{label}: expected a start pulse"
     await step(dut)  # Divider accepts operands
@@ -76,7 +77,7 @@ async def test_divide_and_remainder_boundaries(dut):
             divide_instruction(DIV if signed else DIVU),
             divide_instruction(REM if signed else REMU, rd=6),
         ))
-    load_program(cpu, *program)
+    load_program(dut, *program)
 
     for index, (label, _, a, b, quotient, remainder) in enumerate(cases):
         cpu.cpuRegisters[1].value = a & WORD_MASK
@@ -101,7 +102,7 @@ async def test_divide_stalls_until_dependent_writeback(dut):
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 3
     cpu.cpuRegisters[5].value = 99
-    load_program(cpu, divide_instruction(DIV), immediate_instruction(0, 1, rd=6, rs1=5))
+    load_program(dut, divide_instruction(DIV), immediate_instruction(0, 1, rd=6, rs1=5))
 
     await start_division(dut, "DIV")
     await finish_division(dut, 0, 5, 99, "DIV")
@@ -119,7 +120,7 @@ async def test_reset_aborts_busy_division(dut):
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 3
     cpu.cpuRegisters[5].value = 99
-    load_program(cpu, divide_instruction(DIV))
+    load_program(dut, divide_instruction(DIV))
 
     await start_division(dut, "DIV interrupted by reset")
     for _ in range(5):
@@ -133,7 +134,7 @@ async def test_reset_aborts_busy_division(dut):
     expect_register(cpu, 5, 99, "Aborted DIV")
 
     # Fetch only NOPs for long enough that a stale operation would have completed.
-    load_program(cpu, *(immediate_instruction(0, 0, rd=0, rs1=0)
+    load_program(dut, *(immediate_instruction(0, 0, rd=0, rs1=0)
                         for _ in range(MAX_DIVIDER_CYCLES)))
     for _ in range(MAX_DIVIDER_CYCLES):
         await step(dut)

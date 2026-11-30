@@ -38,7 +38,7 @@ async def test_jal_call_and_jalr_return(dut):
     cpu.cpuRegisters[1].value = 0xFFFFFFFF
     cpu.cpuRegisters[6].value = 99
     load_program(
-        cpu,
+        dut,
         jal(1, 12),                               # 0x00: call
         immediate_instruction(0, 1, rd=6, rs1=5),  # 0x04: use the function result
         NOP,                                      # 0x08
@@ -66,7 +66,7 @@ async def test_jal_call_and_jalr_return(dut):
 async def test_jal_backward(dut):
     """Check that JAL sign-extends a negative offset and saves the next address."""
     cpu = await reset_cpu(dut)
-    load_program(cpu, NOP, NOP, jal(5, -8))
+    load_program(dut, NOP, NOP, jal(5, -8))
 
     await execute_instruction(dut)
     await execute_instruction(dut)
@@ -81,7 +81,7 @@ async def test_jalr_clears_bit_zero_after_addition(dut):
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[2].value = 16
     load_program(
-        cpu,
+        dut,
         NOP,
         jalr(5, 2, -3),                           # 0x04: raw target 13, masked target 12
         NOP,
@@ -103,7 +103,7 @@ async def test_reserved_jalr_encoding_does_not_jump_or_link(dut):
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[2].value = 12
     cpu.cpuRegisters[5].value = 0xCAFEBABE
-    load_program(cpu, jalr(5, 2, funct3=1))
+    load_program(dut, jalr(5, 2, funct3=1))
 
     await execute_instruction(dut)
     expect_pc(cpu, 4, "Reserved JALR encoding")

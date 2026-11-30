@@ -2,11 +2,13 @@ module CPU (
     input CLK, 
     input RESET, 
     input RXD, 
-    output TXD
+    output TXD,
+    output logic [31:0] address_to_read,
+    output logic read_mem,
+    input  logic [31:0] read_data
 ); 
     import enums_pkg::*;
 
-    logic [31:0] MEM [0:255];
     logic [31:0] PC;
     logic [31:0] instr;
     
@@ -205,7 +207,11 @@ module CPU (
     localparam FETCH_INSTR = 0; 
     localparam FETCH_REGS = 1; 
     localparam EXECUTE = 2; 
+    localparam WAIT_INSTR = 3;
     logic [1:0] state = FETCH_INSTR;
+
+    assign address_to_read = PC;
+    assign read_mem = (state == FETCH_INSTR) && !RESET;
     // During the done pulse, retire the instruction without starting it again.
     assign divStart = (state == EXECUTE) && isDivideInstr && !divBusy && !divDone;
 
@@ -216,11 +222,13 @@ module CPU (
             instr <= NOP; 
         end else begin 
             case(state) 
-                FETCH_INSTR: begin 
-                    // The 256-word instruction memory covers the first 1024 bytes.
-                    instr <= (PC[31:10] == 0) ? MEM[PC[9:2]] : 32'd0;
-                    state <= FETCH_REGS; 
-                end 
+                FETCH_INSTR: begin
+                    state <= WAIT_INSTR;
+                end
+                WAIT_INSTR: begin
+                    instr <= read_data;
+                    state <= FETCH_REGS;
+                end
                 FETCH_REGS: begin 
                     rs1 <= rs1Id == 0 ? 32'd0 : cpuRegisters[rs1Id];
                     rs2 <= rs2Id == 0 ? 32'd0 : cpuRegisters[rs2Id];

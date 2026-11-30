@@ -23,7 +23,7 @@ async def check_upper_immediate(dut, opcode, immediate, expected, label, *, rd=5
     """Run a U-type instruction at byte address 8 and check writeback and PC."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[rd].value = 0xCAFEBABE
-    load_program(cpu, NOP, NOP, upper_immediate_instruction(opcode, rd, immediate))
+    load_program(dut, NOP, NOP, upper_immediate_instruction(opcode, rd, immediate))
 
     await execute_instruction(dut)
     await execute_instruction(dut)
@@ -73,7 +73,7 @@ async def test_lui_then_addi_builds_a_constant(dut):
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[5].value = 0
     load_program(
-        cpu,
+        dut,
         upper_immediate_instruction(LUI, 5, 0x12346),
         immediate_instruction(0, -0x544, rd=5, rs1=5),
     )

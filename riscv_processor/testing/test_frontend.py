@@ -4,6 +4,7 @@ from cocotb.triggers import Timer
 FETCH_INSTR = 0
 FETCH_REGS = 1
 EXECUTE = 2
+WAIT_INSTR = 3
 NOP = 0x00000013
 
 
@@ -41,7 +42,8 @@ def expect_fetch(cpu, address, word):
 async def test_reset_restores_fetch_state(dut):
     """Advance the CPU, reset it, and check that it restarts at address zero."""
     cpu = await reset_cpu(dut)
-    cpu.MEM[0].value = 0x00108293  # addi x5, x1, 1
+    dut.instruction_memory.MEM[0].value = 0x00108293  # addi x5, x1, 1
+    await step(dut)
     await step(dut)
     expect_fetch(cpu, 0, 0x00108293)
     await step(dut)
@@ -61,9 +63,12 @@ async def test_fetch_reads_two_consecutive_words(dut):
     cpu = await reset_cpu(dut)
     first = 0x00108293   # addi x5, x1, 1
     second = 0x00210313  # addi x6, x2, 2
-    cpu.MEM[0].value = first
-    cpu.MEM[1].value = second
+    dut.instruction_memory.MEM[0].value = first
+    dut.instruction_memory.MEM[1].value = second
 
+    await step(dut)
+    assert int(cpu.state.value) == WAIT_INSTR, "Expected to wait for the memory response"
+    assert int(cpu.instr.value) == NOP, "CPU captured the instruction before memory responded"
     await step(dut)
     expect_fetch(cpu, 0, first)
 
@@ -73,6 +78,7 @@ async def test_fetch_reads_two_consecutive_words(dut):
     assert int(cpu.state.value) == FETCH_INSTR, "Execute should lead back to fetch"
 
     await step(dut)
+    await step(dut)
     expect_fetch(cpu, 4, second)
 
 
@@ -81,9 +87,10 @@ async def test_decode_addi_with_negative_immediate(dut):
     """Check ADDI decoding, sign extension, and source register capture."""
     cpu = await reset_cpu(dut)
     instruction = 0xFFF08293  # addi x5, x1, -1
-    cpu.MEM[0].value = instruction
+    dut.instruction_memory.MEM[0].value = instruction
     cpu.cpuRegisters[1].value = 7
 
+    await step(dut)
     await step(dut)
     expect_fetch(cpu, 0, instruction)
     assert int(cpu.isALUImmInstr.value) == 1, "Expected an ALU-immediate opcode"

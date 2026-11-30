@@ -15,6 +15,7 @@ VERILOG_SOURCES = $(CURDIR)/../src/enums_pkg.sv \
                   $(CURDIR)/../src/multiplier.sv \
                   $(CURDIR)/../src/divider.sv \
                   $(CURDIR)/../src/cpu.sv \
+                  $(CURDIR)/../src/memory.sv \
                   $(CURDIR)/../src/top.sv
 
 # The name of the toplevel module/entity in your design.

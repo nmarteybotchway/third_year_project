@@ -12,10 +12,23 @@ module top (
             reset_sync <= {reset_sync[0], 1'b0};
     end
 
+    logic [31:0] address_to_read, read_data;
+    logic read_mem;
+
+    memory instruction_memory (
+        .clk(CLK),
+        .address_to_read(address_to_read),
+        .read_data(read_data),
+        .read_mem(read_mem)
+    );
+
     CPU cpu (
         .CLK(CLK),
         .RESET(reset_sync[1]),
         .RXD(1'b1),
-        .TXD()
+        .TXD(),
+        .address_to_read(address_to_read),
+        .read_mem(read_mem),
+        .read_data(read_data)
     );
 endmodule

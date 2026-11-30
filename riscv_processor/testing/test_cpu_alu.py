@@ -15,15 +15,15 @@ def immediate_instruction(funct3, immediate, *, rd=5, rs1=1):
             funct3 << 12 | rd << 7 | 0x13)
 
 
-def load_program(cpu, *instructions):
+def load_program(dut, *instructions):
     """Load instruction words into memory starting at byte address zero."""
     for address, instruction in enumerate(instructions):
-        cpu.MEM[address].value = instruction
+        dut.instruction_memory.MEM[address].value = instruction
 
 
 async def execute_instruction(dut):
-    """Step an instruction that completes in one execute cycle through all three stages."""
-    for _ in range(3):  # Fetch, register read, and execute/writeback.
+    """Step an instruction through fetch request, response, register read, and execute."""
+    for _ in range(4):
         await step(dut)
 
 
@@ -41,7 +41,7 @@ async def test_register_and_immediate_operands(dut):
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 2
-    load_program(cpu, register_instruction(0), immediate_instruction(0, -1, rd=6))
+    load_program(dut, register_instruction(0), immediate_instruction(0, -1, rd=6))
 
     await execute_instruction(dut)
     expect_register(cpu, 5, 9, "ADD")
@@ -55,7 +55,7 @@ async def test_dependent_writeback(dut):
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[1].value = 11
     cpu.cpuRegisters[2].value = 99
-    load_program(cpu,
+    load_program(dut,
                  immediate_instruction(0, 7, rd=1, rs1=0),
                  register_instruction(0, 0x20, rd=2, rs2=1),
                  immediate_instruction(0, 1, rd=3))
@@ -76,7 +76,7 @@ async def test_x0_reads(dut):
     # Poison the backing slot to verify both read ports supply architectural zero.
     cpu.cpuRegisters[0].value = 99
     cpu.cpuRegisters[1].value = 7
-    load_program(cpu,
+    load_program(dut,
                  register_instruction(0, rs1=0, rs2=1),
                  register_instruction(0, rd=6, rs2=0))
     await execute_instruction(dut)
@@ -90,7 +90,7 @@ async def test_x0_discards_writes(dut):
     """Check that an instruction targeting x0 leaves its backing slot alone."""
     cpu = await reset_cpu(dut)
     cpu.cpuRegisters[0].value = 99
-    load_program(cpu, immediate_instruction(0, 123, rd=0, rs1=0))
+    load_program(dut, immediate_instruction(0, 123, rd=0, rs1=0))
     await execute_instruction(dut)
     expect_register(cpu, 0, 99, "ADDI with rd=x0 must leave the backing slot alone")
 
@@ -102,7 +102,7 @@ async def test_unsupported_encodings_leave_destination_unchanged(dut):
     cpu.cpuRegisters[1].value = 7
     cpu.cpuRegisters[2].value = 2
     cpu.cpuRegisters[5].value = 0xCAFEBABE
-    load_program(cpu, register_instruction(0, 2),
+    load_program(dut, register_instruction(0, 2),
                  immediate_instruction(1, 0x23),
                  immediate_instruction(5, 0x423))
     for name in ("reserved register encoding", "reserved SLLI encoding",
@@ -123,7 +123,7 @@ async def test_multiply_writeback(dut):
         ("MULHSU", 2, 0xFFFFFFFE),
         ("MULHU", 3, 0x80000000),
     ]
-    load_program(cpu, *(register_instruction(funct3, 1) for _, funct3, _ in cases))
+    load_program(dut, *(register_instruction(funct3, 1) for _, funct3, _ in cases))
     for name, _, expected in cases:
         await execute_instruction(dut)
         expect_register(cpu, 5, expected, name)
@@ -140,7 +140,7 @@ async def test_addi_immediate_boundaries(dut):
         (2047, 0x800007FE),
         (1, 0x80000000),
     ]
-    load_program(cpu, *(immediate_instruction(0, immediate) for immediate, _ in cases))
+    load_program(dut, *(immediate_instruction(0, immediate) for immediate, _ in cases))
     for immediate, expected in cases:
         await execute_instruction(dut)
         expect_register(cpu, 5, expected, f"ADDI with immediate {immediate}")
@@ -173,7 +173,7 @@ async def test_all_alu_instruction_encodings(dut):
         (name, immediate_instruction(funct3, immediate), expected)
         for name, funct3, immediate, expected in immediate_cases
     ]
-    load_program(cpu, *(instruction for _, instruction, _ in cases))
+    load_program(dut, *(instruction for _, instruction, _ in cases))
     for name, _, expected in cases:
         # An omitted write must fail even if consecutive cases expect the same result.
         cpu.cpuRegisters[5].value = expected ^ 0xFFFFFFFF
