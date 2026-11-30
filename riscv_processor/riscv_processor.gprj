@@ -11,6 +11,7 @@
         <File path="src/divider.sv" type="file.verilog" enable="1"/>
         <File path="src/cpu.sv" type="file.verilog" enable="1"/>
         <File path="src/memory.sv" type="file.verilog" enable="1"/>
+        <File path="src/load_store_unit.sv" type="file.verilog" enable="1"/>
         <File path="src/top.sv" type="file.verilog" enable="1"/>
         <File path="src/top.cst" type="file.cst" enable="1"/>
         <File path="src/top.sdc" type="file.sdc" enable="1"/>

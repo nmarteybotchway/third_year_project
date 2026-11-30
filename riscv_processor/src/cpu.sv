@@ -27,7 +27,9 @@ module CPU (
     logic isLUIInstr;
     assign isLUIInstr = (instr[6:0] == 7'b0110111);
     logic isLoadInstr;
-    assign isLoadInstr = (instr[6:0] == 7'b0000011);
+    assign isLoadInstr = (instr[6:0] == 7'b0000011) &&
+                         ((instr[14:12] <= 3'b010) ||
+                          (instr[14:12] == 3'b100) || (instr[14:12] == 3'b101));
     logic isStoreInstr;
     assign isStoreInstr = (instr[6:0] == 7'b0100011);
     logic isSYSTEMInstr;
@@ -204,14 +206,27 @@ module CPU (
 
     localparam [31:0] NOP = 32'h00000013;
 
-    localparam FETCH_INSTR = 0; 
-    localparam FETCH_REGS = 1; 
-    localparam EXECUTE = 2; 
-    localparam WAIT_INSTR = 3;
-    logic [1:0] state = FETCH_INSTR;
+    // should refactor to be enum
+    localparam FETCH_INSTR = 0;
+    localparam WAIT_INSTR = 1;
+    localparam FETCH_REGS = 2;
+    localparam EXECUTE = 3;
+    localparam LOAD = 4;
+    localparam WAIT_DATA = 5;
 
-    assign address_to_read = PC;
-    assign read_mem = (state == FETCH_INSTR) && !RESET;
+    logic [2:0] state = FETCH_INSTR;
+    logic [31:0] loadAddress, loadData;
+
+    assign loadAddress = rs1 + Iimm;
+    assign address_to_read = (state == LOAD) ? loadAddress : PC;
+    assign read_mem = ((state == FETCH_INSTR) || (state == LOAD)) && !RESET;
+
+    load_store_unit loadStoreUnit (
+        .address(loadAddress),
+        .memReadData(read_data),
+        .funct3(funct3),
+        .loadData(loadData)
+    );
     // During the done pulse, retire the instruction without starting it again.
     assign divStart = (state == EXECUTE) && isDivideInstr && !divBusy && !divDone;
 
@@ -235,7 +250,9 @@ module CPU (
                     state <= EXECUTE; 
                 end 
                 EXECUTE: begin
-                    if (!isDivideInstr || divDone) begin
+                    if (isLoadInstr) begin
+                        state <= LOAD;
+                    end else if (!isDivideInstr || divDone) begin
                         // Write the result only when the destination is a writable register.
                         if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJALInstr || isJALRInstr || isLUIInstr || isAUIPCInstr) && rdId != 0)
                             cpuRegisters[rdId] <= writeBackData;
@@ -244,6 +261,16 @@ module CPU (
                         state <= FETCH_INSTR;
                     end
                 end 
+                LOAD: begin
+                    state <= WAIT_DATA;
+                end
+                WAIT_DATA: begin
+                    if (rdId != 0)
+                        cpuRegisters[rdId] <= loadData;
+                    PC <= PC + 32'd4;
+                    state <= FETCH_INSTR;
+                end
+                default: state <= FETCH_INSTR;
             endcase
         end
     end 

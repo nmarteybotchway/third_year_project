@@ -2,9 +2,9 @@ import cocotb
 from cocotb.triggers import Timer
 
 FETCH_INSTR = 0
-FETCH_REGS = 1
-EXECUTE = 2
-WAIT_INSTR = 3
+WAIT_INSTR = 1
+FETCH_REGS = 2
+EXECUTE = 3
 NOP = 0x00000013
 
 

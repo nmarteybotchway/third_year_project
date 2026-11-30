@@ -16,6 +16,7 @@ VERILOG_SOURCES = $(CURDIR)/../src/enums_pkg.sv \
                   $(CURDIR)/../src/divider.sv \
                   $(CURDIR)/../src/cpu.sv \
                   $(CURDIR)/../src/memory.sv \
+                  $(CURDIR)/../src/load_store_unit.sv \
                   $(CURDIR)/../src/top.sv
 
 # The name of the toplevel module/entity in your design.
@@ -26,7 +27,7 @@ CUSTOM_COMPILE_DEPS += Makefile
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,
 # so you can just specify the module name without the .py extension.
-COCOTB_TEST_MODULES = test_frontend,test_cpu_alu,test_divider,test_jumps,test_branches,test_upper_immediates
+COCOTB_TEST_MODULES = test_frontend,test_cpu_alu,test_divider,test_jumps,test_branches,test_upper_immediates,test_loads
 
 # Enable waveform generation.
 COMPILE_ARGS += --trace
