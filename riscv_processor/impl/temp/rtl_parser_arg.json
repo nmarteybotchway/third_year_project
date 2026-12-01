@@ -2,11 +2,35 @@
  "Device" : "GW5AST-138B",
  "Files" : [
   {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/enums_pkg.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/alu.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/multiplier.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/divider.sv",
+   "Type" : "verilog"
+  },
+  {
    "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
    "Type" : "verilog"
   },
   {
-   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/load_store_unit.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
    "Type" : "verilog"
   }
  ],

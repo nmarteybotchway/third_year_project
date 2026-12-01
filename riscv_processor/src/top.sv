@@ -12,7 +12,8 @@ module top (
             resetSync <= {resetSync[0], 1'b0};
     end
 
-    logic [31:0] addressToRead, readData;
+    logic [31:0] addressToRead, readData, dataToWrite;
+    logic [3:0] byteToWriteMask;
     logic readMem;
 
     memory instructionMemory (
@@ -20,8 +21,8 @@ module top (
         .addressToRead(addressToRead),
         .readData(readData),
         .readMem(readMem),
-        .dataToWrite(32'd0),
-        .byteToWriteMask(4'b0000)
+        .dataToWrite(dataToWrite),
+        .byteToWriteMask(byteToWriteMask)
     );
 
     CPU cpu (
@@ -31,6 +32,8 @@ module top (
         .txd(),
         .addressToRead(addressToRead),
         .readMem(readMem),
-        .readData(readData)
+        .readData(readData),
+        .dataToWrite(dataToWrite),
+        .byteToWriteMask(byteToWriteMask)
     );
 endmodule

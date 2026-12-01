@@ -1,19 +1,61 @@
 [
  {
-  "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
+  "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
   "InstLine" : 1,
-  "InstName" : "fpga_top",
-  "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
+  "InstName" : "top",
+  "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
   "ModuleLine" : 1,
-  "ModuleName" : "fpga_top",
+  "ModuleName" : "top",
   "SubInsts" : [
    {
-    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv",
-    "InstLine" : 17,
+    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
+    "InstLine" : 19,
+    "InstName" : "instructionMemory",
+    "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv",
+    "ModuleLine" : 1,
+    "ModuleName" : "memory"
+   },
+   {
+    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
+    "InstLine" : 28,
     "InstName" : "cpu",
     "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
     "ModuleLine" : 1,
-    "ModuleName" : "CPU"
+    "ModuleName" : "CPU",
+    "SubInsts" : [
+     {
+      "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
+      "InstLine" : 130,
+      "InstName" : "integerAlu",
+      "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/alu.sv",
+      "ModuleLine" : 1,
+      "ModuleName" : "alu"
+     },
+     {
+      "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
+      "InstLine" : 149,
+      "InstName" : "integerMultiplier",
+      "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/multiplier.sv",
+      "ModuleLine" : 1,
+      "ModuleName" : "multiplier"
+     },
+     {
+      "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
+      "InstLine" : 166,
+      "InstName" : "integerDivider",
+      "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/divider.sv",
+      "ModuleLine" : 1,
+      "ModuleName" : "divider"
+     },
+     {
+      "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
+      "InstLine" : 238,
+      "InstName" : "loadStoreUnit",
+      "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/load_store_unit.sv",
+      "ModuleLine" : 1,
+      "ModuleName" : "load_store_unit"
+     }
+    ]
    }
   ]
  }

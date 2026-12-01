@@ -5,7 +5,9 @@ module CPU (
     output txd,
     output logic [31:0] addressToRead,
     output logic readMem,
-    input  logic [31:0] readData
+    input  logic [31:0] readData,
+    output logic [31:0] dataToWrite,
+    output logic [3:0] byteToWriteMask
 ); 
     import enums_pkg::*;
 
@@ -31,7 +33,7 @@ module CPU (
                          ((instr[14:12] <= 3'b010) ||
                           (instr[14:12] == 3'b100) || (instr[14:12] == 3'b101));
     logic isStoreInstr;
-    assign isStoreInstr = (instr[6:0] == 7'b0100011);
+    assign isStoreInstr = (instr[6:0] == 7'b0100011) && (instr[14:12] <= 3'b010);
     logic isSystemInstr;
     assign isSystemInstr = (instr[6:0] == 7'b1110011);
 
@@ -200,6 +202,8 @@ module CPU (
             writeBackData = pc + uImm;
         else if (isValidAluInstr)
             writeBackData = aluResult;
+        else if (isLoadInstr)
+            writeBackData = loadData;
         else
             writeBackData = 32'd0;
     end
@@ -213,19 +217,32 @@ module CPU (
     localparam EXECUTE = 3;
     localparam LOAD = 4;
     localparam WAIT_DATA = 5;
+    localparam STORE = 6;
 
     logic [2:0] state = FETCH_INSTR;
-    logic [31:0] loadAddress, loadData;
+    logic [31:0] loadStoreAddress, loadData;
+    logic [3:0] storeByteMask;
+    logic writeBackEn;
 
-    assign loadAddress = rs1 + iImm;
-    assign addressToRead = (state == LOAD) ? loadAddress : pc;
+    assign loadStoreAddress = rs1 + (isStoreInstr ? sImm : iImm);
+    assign addressToRead = (state == FETCH_INSTR || state == WAIT_INSTR)
+                         ? pc : loadStoreAddress;
     assign readMem = ((state == FETCH_INSTR) || (state == LOAD)) && !reset;
+    assign byteToWriteMask = (state == STORE && isStoreInstr && !reset)
+                           ? storeByteMask : 4'b0000;
+    assign writeBackEn = (state == WAIT_DATA) ||
+                         ((state == EXECUTE) &&
+                          (isValidAluInstr || isMultiplyInstr || (isDivideInstr && divDone) ||
+                           isJalInstr || isJalrInstr || isLuiInstr || isAuipcInstr));
 
     load_store_unit loadStoreUnit (
-        .address(loadAddress),
+        .address(loadStoreAddress),
         .memReadData(readData),
+        .storeData(rs2),
         .funct3(funct3),
-        .loadData(loadData)
+        .loadData(loadData),
+        .dataToWrite(dataToWrite),
+        .storeByteMask(storeByteMask)
     );
     // During the done pulse, retire the instruction without starting it again.
     assign divStart = (state == EXECUTE) && isDivideInstr && !divBusy && !divDone;
@@ -236,6 +253,9 @@ module CPU (
             state <= FETCH_INSTR; 
             instr <= NOP; 
         end else begin 
+            if (writeBackEn && rdId != 0)
+                cpuRegisters[rdId] <= writeBackData;
+
             case(state) 
                 FETCH_INSTR: begin
                     state <= WAIT_INSTR;
@@ -252,10 +272,9 @@ module CPU (
                 EXECUTE: begin
                     if (isLoadInstr) begin
                         state <= LOAD;
+                    end else if (isStoreInstr) begin
+                        state <= STORE;
                     end else if (!isDivideInstr || divDone) begin
-                        // Write the result only when the destination is a writable register.
-                        if ((isValidAluInstr || isMultiplyInstr || isDivideInstr || isJalInstr || isJalrInstr || isLuiInstr || isAuipcInstr) && rdId != 0)
-                            cpuRegisters[rdId] <= writeBackData;
                         if (!isSystemInstr)
                             pc <= nextPc;
                         state <= FETCH_INSTR;
@@ -264,9 +283,7 @@ module CPU (
                 LOAD: begin
                     state <= WAIT_DATA;
                 end
-                WAIT_DATA: begin
-                    if (rdId != 0)
-                        cpuRegisters[rdId] <= loadData;
+                WAIT_DATA, STORE: begin
                     pc <= pc + 32'd4;
                     state <= FETCH_INSTR;
                 end

@@ -4,8 +4,14 @@
     <Version>beta</Version>
     <Device id="GW5AST-138B" package="PBGA484A" speed="1" partNumber="GW5AST-LV138PG484AC1/I0"/>
     <FileList>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/enums_pkg.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/alu.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/multiplier.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/divider.sv" type="verilog"/>
         <File path="/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv" type="verilog"/>
-        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/load_store_unit.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/top.sv" type="verilog"/>
     </FileList>
     <OptionList>
         <Option type="disable_insert_pad" value="0"/>
