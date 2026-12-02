@@ -6,7 +6,7 @@ module memory (
     input  logic [31:0] dataToWrite,
     input  logic [3:0] byteToWriteMask
 );
-    // Match the 256 KiB BRAM region at address zero in firmware/bram.ld.
+    // Match the 256 KiB layout starting at address zero in firmware/memory.ld.
     localparam int WORD_COUNT = 256 * 1024 / 4;
     localparam int WORD_ADDRESS_WIDTH = $clog2(WORD_COUNT);
     logic [31:0] mem [0:WORD_COUNT-1];
