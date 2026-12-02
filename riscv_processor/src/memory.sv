@@ -6,13 +6,16 @@ module memory (
     input  logic [31:0] dataToWrite,
     input  logic [3:0] byteToWriteMask
 );
-    logic [31:0] mem [0:255];
+    // Match the 256 KiB BRAM region at address zero in firmware/bram.ld.
+    localparam int WORD_COUNT = 256 * 1024 / 4;
+    localparam int WORD_ADDRESS_WIDTH = $clog2(WORD_COUNT);
+    logic [31:0] mem [0:WORD_COUNT-1];
 
     // The single address port is shared by reads and writes.
-    logic [7:0] wordAddress;
+    logic [WORD_ADDRESS_WIDTH-1:0] wordAddress;
     logic addressInRange;
-    assign wordAddress = addressToRead[9:2];
-    assign addressInRange = addressToRead[31:10] == 0;
+    assign wordAddress = addressToRead[WORD_ADDRESS_WIDTH+1:2];
+    assign addressInRange = addressToRead[31:WORD_ADDRESS_WIDTH+2] == '0;
 
     always_ff @(posedge clk) begin
         if (readMem)

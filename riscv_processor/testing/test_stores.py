@@ -11,14 +11,14 @@ INITIAL_WORD = 0x12345678
 SOURCE_WORD = 0xAABBCCDD
 
 
-def store(funct3, offset):
-    """Encode a store with x1 as the base and x2 as the data source."""
+def store(funct3, offset, base=1):
+    """Encode a store with x2 as the data source."""
     assert -2048 <= offset <= 2047
     immediate = offset & 0xFFF
     return (
         (immediate >> 5) << 25
         | 2 << 20
-        | 1 << 15
+        | base << 15
         | funct3 << 12
         | (immediate & 0x1F) << 7
         | 0x23
@@ -106,7 +106,9 @@ async def test_suppressed_store_writes(dut):
     cpu.cpuRegisters[2].value = SOURCE_WORD
     word = dut.instructionMemory.mem[DATA_ADDRESS >> 2]
     word.value = INITIAL_WORD
-    load_program(dut, store(SH, 1), store(SW, 2), store(0b011, 0), store(SW, 1024))
+    # The out-of-range address would alias DATA_ADDRESS if its upper bits were ignored.
+    cpu.cpuRegisters[3].value = 0x40000 + DATA_ADDRESS
+    load_program(dut, store(SH, 1), store(SW, 2), store(0b011, 0), store(SW, 0, base=3))
 
     for index, label in enumerate(("misaligned SH", "misaligned SW", "reserved store", "out-of-range SW")):
         await enter_store(dut)
