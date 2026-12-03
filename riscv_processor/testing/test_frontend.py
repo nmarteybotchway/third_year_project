@@ -18,6 +18,7 @@ async def step(dut):
 
 async def reset_cpu(dut):
     """Assert and release board reset, then return the CPU handle."""
+    dut.uartRx.value = 1
     dut.resetN.value = 0
     await step(dut)
     dut.resetN.value = 1
