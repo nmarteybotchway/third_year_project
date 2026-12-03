@@ -1,4 +1,4 @@
-INCLUDE memory.ld
+INCLUDE memory_map.ld
 ENTRY(_start)
 
 SECTIONS
@@ -6,15 +6,15 @@ SECTIONS
     .text : {
         KEEP(*(.text.start))
         *(.text .text.*)
-    } > APP
+    } > app
 
     .rodata : {
         *(.rodata .rodata.* .srodata .srodata.*)
-    } > APP
+    } > app
 
     .data : {
         *(.data .data.* .sdata .sdata.*)
-    } > APP
+    } > app
 
     .bss (NOLOAD) : ALIGN(4) {
         __bss_start = .;
@@ -22,11 +22,11 @@ SECTIONS
         *(COMMON)
         . = ALIGN(4);
         __bss_end = .;
-    } > APP
+    } > app
 
     .stack (NOLOAD) : {
         __stack_bottom = .;
-        . += LENGTH(STACK);
+        . += LENGTH(stack);
         __stack_top = .;
-    } > STACK
+    } > stack
 }
