@@ -32,6 +32,18 @@
   {
    "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
    "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_tx.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_rx.sv",
+   "Type" : "verilog"
+  },
+  {
+   "Path" : "/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/fifo.sv",
+   "Type" : "verilog"
   }
  ],
  "IncludePath" : [

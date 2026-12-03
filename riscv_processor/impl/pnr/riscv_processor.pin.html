@@ -54,11 +54,11 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">Physical Constraints File</td>
-<td>/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.cst</td>
+<td>/home/neil/Projects/third_year_project/riscv_processor/src/top.cst</td>
 </tr>
 <tr>
 <td class="label">Timing Constraints File</td>
-<td>/home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sdc</td>
+<td>/home/neil/Projects/third_year_project/riscv_processor/src/top.sdc</td>
 </tr>
 <tr>
 <td class="label">Tool Version</td>
@@ -78,7 +78,7 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">Created Time</td>
-<td>Thu Nov 26 14:32:56 2026
+<td>Thu Dec  3 15:58:36 2026
 </td>
 </tr>
 <tr>
@@ -111,7 +111,7 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 <td><b>Ctle</b></td>
 </tr>
 <tr>
-<td class="label">CLK</td>
+<td class="label">clk</td>
 <td>-</td>
 <td>V22/4</td>
 <td>Y</td>
@@ -132,7 +132,7 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 <td>NONE</td>
 </tr>
 <tr>
-<td class="label">RESET_N</td>
+<td class="label">resetN</td>
 <td>-</td>
 <td>AA13/5</td>
 <td>Y</td>
@@ -153,16 +153,37 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 <td>NONE</td>
 </tr>
 <tr>
-<td class="label">LED</td>
+<td class="label">uartRx</td>
 <td>-</td>
-<td>T18/4</td>
+<td>V14/5</td>
+<td>Y</td>
+<td>in</td>
+<td>IOB66[B]</td>
+<td>MGCLKC_7/BPLL0_C_FB0/BPLL1_C_FB0</td>
+<td>LVCMOS33</td>
+<td>OFF</td>
+<td>UP</td>
+<td>OFF</td>
+<td>ON</td>
+<td>OFF</td>
+<td>OFF</td>
+<td>OFF</td>
+<td>OFF</td>
+<td>3.3</td>
+<td>MEDIUM</td>
+<td>NONE</td>
+</tr>
+<tr>
+<td class="label">uartTx</td>
+<td>-</td>
+<td>U15/5</td>
 <td>Y</td>
 <td>out</td>
-<td>IOB138[B]</td>
-<td>D23</td>
+<td>IOB68[A]</td>
+<td>SGCLKT_7/BPLL0_T_FB1/BPLL1_T_FB1</td>
 <td>LVCMOS33</td>
 <td>8</td>
-<td>NONE</td>
+<td>UP</td>
 <td>OFF</td>
 <td>OFF</td>
 <td>OFF</td>
@@ -445,7 +466,7 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">V14/5</td>
-<td>-</td>
+<td>uartRx</td>
 <td>in</td>
 <td>IOB66[B]</td>
 <td>MGCLKC_7/BPLL0_C_FB0/BPLL1_C_FB0</td>
@@ -464,15 +485,15 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">U15/5</td>
-<td>-</td>
-<td>in</td>
+<td>uartTx</td>
+<td>out</td>
 <td>IOB68[A]</td>
 <td>SGCLKT_7/BPLL0_T_FB1/BPLL1_T_FB1</td>
 <td>LVCMOS33</td>
-<td>OFF</td>
+<td>8</td>
 <td>UP</td>
 <td>OFF</td>
-<td>ON</td>
+<td>OFF</td>
 <td>OFF</td>
 <td>OFF</td>
 <td>OFF</td>
@@ -806,7 +827,7 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">AA13/5</td>
-<td>RESET_N</td>
+<td>resetN</td>
 <td>in</td>
 <td>IOB89[A]</td>
 <td>-</td>
@@ -1091,7 +1112,7 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">V22/4</td>
-<td>CLK</td>
+<td>clk</td>
 <td>in</td>
 <td>IOB104[B]</td>
 <td>EMCCLK</td>
@@ -1661,15 +1682,15 @@ table.detail_table th.label {  min-width: 8%; width: 8%; }
 </tr>
 <tr>
 <td class="label">T18/4</td>
-<td>LED</td>
-<td>out</td>
+<td>-</td>
+<td>in</td>
 <td>IOB138[B]</td>
 <td>D23</td>
 <td>LVCMOS33</td>
-<td>8</td>
+<td>OFF</td>
 <td>NONE</td>
 <td>OFF</td>
-<td>OFF</td>
+<td>ON</td>
 <td>OFF</td>
 <td>OFF</td>
 <td>OFF</td>

@@ -1,4 +1,6 @@
-module top (
+module top #(
+    parameter MEM_INIT_FILE = "firmware/build/program.hex"
+) (
     input  logic clk,
     input  logic resetN,
     input  logic uartRx,
@@ -100,7 +102,7 @@ module top (
         .underflow()
     );
 
-    memory instructionMemory (
+    memory #(.INIT_FILE(MEM_INIT_FILE)) instructionMemory (
         .clk(clk),
         .addressToRead(addressToRead),
         .readData(ramReadData),

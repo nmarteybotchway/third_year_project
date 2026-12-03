@@ -1,9 +1,9 @@
 -d /home/neil/Projects/third_year_project/riscv_processor/impl/gwsynthesis/riscv_processor.vg
 -p GW5AST-138B-PBGA484A-1
 -pn GW5AST-LV138PG484AC1/I0
--cst /home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.cst
+-cst /home/neil/Projects/third_year_project/riscv_processor/src/top.cst
 -cfg /home/neil/Projects/third_year_project/riscv_processor/impl/pnr/device.cfg
--sdc /home/neil/Projects/third_year_project/riscv_processor/src/fpga_top.sdc
+-sdc /home/neil/Projects/third_year_project/riscv_processor/src/top.sdc
 -bit
 -tr
 -ph

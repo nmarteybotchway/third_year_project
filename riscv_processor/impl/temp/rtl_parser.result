@@ -9,7 +9,31 @@
   "SubInsts" : [
    {
     "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
-    "InstLine" : 19,
+    "InstLine" : 73,
+    "InstName" : "uartTransmitter",
+    "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_tx.sv",
+    "ModuleLine" : 2,
+    "ModuleName" : "uart_tx"
+   },
+   {
+    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
+    "InstLine" : 82,
+    "InstName" : "uartReceiver",
+    "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_rx.sv",
+    "ModuleLine" : 2,
+    "ModuleName" : "uart_rx"
+   },
+   {
+    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
+    "InstLine" : 91,
+    "InstName" : "rxFifo",
+    "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/fifo.sv",
+    "ModuleLine" : 1,
+    "ModuleName" : "fifo"
+   },
+   {
+    "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
+    "InstLine" : 105,
     "InstName" : "instructionMemory",
     "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv",
     "ModuleLine" : 1,
@@ -17,7 +41,7 @@
    },
    {
     "InstFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/top.sv",
-    "InstLine" : 28,
+    "InstLine" : 114,
     "InstName" : "cpu",
     "ModuleFile" : "/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv",
     "ModuleLine" : 1,

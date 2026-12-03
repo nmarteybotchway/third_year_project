@@ -8,9 +8,16 @@ Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/s
 Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv'
 Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/src/load_store_unit.sv'
 Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/src/top.sv'
+Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_tx.sv'
+Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_rx.sv'
+Analyzing Verilog file '/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/fifo.sv'
 Compiling module 'top'("/home/neil/Projects/third_year_project/riscv_processor/src/top.sv":1)
-Compiling module 'memory'("/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv":1)
-Extracting RAM for identifier 'mem'("/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv":9)
+Compiling module 'uart_tx(CLK_FREQ=32'b00000010111110101111000010000000,BAUD_RATE=32'b00000000000000011100001000000000)'("/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_tx.sv":2)
+Compiling module 'uart_rx(CLK_FREQ=32'b00000010111110101111000010000000,BAUD_RATE=32'b00000000000000011100001000000000)'("/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_rx.sv":2)
+Compiling module 'fifo'("/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/fifo.sv":1)
+Extracting RAM for identifier 'memory'("/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/fifo.sv":20)
+Compiling module 'memory(INIT_FILE="firmware/build/program.hex")'("/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv":1)
+Extracting RAM for identifier 'mem'("/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv":14)
 Compiling module 'CPU'("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":1)
 Extracting RAM for identifier 'cpuRegisters'("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":68)
 Compiling module 'alu'("/home/neil/Projects/third_year_project/riscv_processor/src/alu.sv":1)
@@ -20,8 +27,6 @@ Compiling module 'load_store_unit'("/home/neil/Projects/third_year_project/riscv
 NOTE  (EX0101) : Current top module is "top"
 WARN  (EX0211) : The output port "txd" of module "CPU" has no driver, assigning undriven bits to Z, simulation mismatch possible("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":5)
 [5%] Running netlist conversion ...
-WARN  (CV0016) : Input clk is unused("/home/neil/Projects/third_year_project/riscv_processor/src/top.sv":2)
-WARN  (CV0016) : Input resetN is unused("/home/neil/Projects/third_year_project/riscv_processor/src/top.sv":3)
 Running device independent optimization ...
 [10%] Optimizing Phase 0 completed
 [15%] Optimizing Phase 1 completed
@@ -37,12 +42,6 @@ Running technical mapping ...
 [75%] Tech-Mapping Phase 2 completed
 [80%] Tech-Mapping Phase 3 completed
 [90%] Tech-Mapping Phase 4 completed
-WARN  (NL0002) : The module "CPU" instantiated to "cpu" is swept in optimizing("/home/neil/Projects/third_year_project/riscv_processor/src/top.sv":38)
-WARN  (NL0002) : The module "alu" instantiated to "integerAlu" is swept in optimizing("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":136)
-WARN  (NL0002) : The module "divider" instantiated to "integerDivider" is swept in optimizing("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":180)
-WARN  (NL0002) : The module "multiplier" instantiated to "integerMultiplier" is swept in optimizing("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":154)
-WARN  (NL0002) : The module "load_store_unit" instantiated to "loadStoreUnit" is swept in optimizing("/home/neil/Projects/third_year_project/riscv_processor/src/cpu.sv":246)
-WARN  (NL0002) : The module "memory" instantiated to "instructionMemory" is swept in optimizing("/home/neil/Projects/third_year_project/riscv_processor/src/top.sv":26)
 [95%] Generate netlist file "/home/neil/Projects/third_year_project/riscv_processor/impl/gwsynthesis/riscv_processor.vg" completed
 [100%] Generate report file "/home/neil/Projects/third_year_project/riscv_processor/impl/gwsynthesis/riscv_processor_syn.rpt.html" completed
 GowinSynthesis finish

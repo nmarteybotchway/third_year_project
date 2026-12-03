@@ -19,24 +19,15 @@ BIT_PERIOD_NS = 434 * CLOCK_PERIOD_NS
 def build_echo_image():
     """Link the echo firmware at reset address zero and return its hex words."""
     with TemporaryDirectory(prefix="uart-echo-") as directory:
-        elf = Path(directory) / "echo.elf"
-        binary = elf.with_suffix(".bin")
-        hex_image = elf.with_suffix(".hex")
         subprocess.run(
             [
-                "clang", "--target=riscv32-unknown-elf", "-march=rv32im",
-                "-mabi=ilp32", "-O2", "-ffreestanding", "-nostdlib",
-                "-fuse-ld=lld", "-Wl,-T,bootloader/bootloader.ld", "-I.",
-                "start.S", "uart.c", str(TEST_DIR / "uart_echo.c"), "-o", str(elf),
+                "make", "hex", f"C_FILE={TEST_DIR / 'uart_echo.c'}",
+                f"BUILD_DIR={directory}", f"PYTHON={sys.executable}",
             ],
             cwd=FIRMWARE_DIR,
             check=True,
         )
-        subprocess.run(["llvm-objcopy", "-O", "binary", elf, binary], check=True)
-        subprocess.run(
-            [sys.executable, FIRMWARE_DIR / "bin_to_hex.py", binary, hex_image],
-            check=True,
-        )
+        hex_image = Path(directory) / "program.hex"
         return [int(word, 16) for word in hex_image.read_text().splitlines()]
 
 

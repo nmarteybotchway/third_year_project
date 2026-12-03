@@ -1,4 +1,6 @@
-module memory (
+module memory #(
+    parameter INIT_FILE = ""
+) (
     input  logic clk,
     input  logic [31:0] addressToRead,
     output logic [31:0] readData,
@@ -10,6 +12,10 @@ module memory (
     localparam int WORD_COUNT = 256 * 1024 / 4;
     localparam int WORD_ADDRESS_WIDTH = $clog2(WORD_COUNT);
     logic [31:0] mem [0:WORD_COUNT-1];
+
+    if (INIT_FILE != "") begin : bootImage
+        initial $readmemh(INIT_FILE, mem);
+    end
 
     // The single address port is shared by reads and writes.
     logic [WORD_ADDRESS_WIDTH-1:0] wordAddress;

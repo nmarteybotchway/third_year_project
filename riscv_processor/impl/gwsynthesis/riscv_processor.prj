@@ -12,6 +12,9 @@
         <File path="/home/neil/Projects/third_year_project/riscv_processor/src/memory.sv" type="verilog"/>
         <File path="/home/neil/Projects/third_year_project/riscv_processor/src/load_store_unit.sv" type="verilog"/>
         <File path="/home/neil/Projects/third_year_project/riscv_processor/src/top.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_tx.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/uart_rx.sv" type="verilog"/>
+        <File path="/home/neil/Projects/third_year_project/riscv_processor/src/peripherals/fifo.sv" type="verilog"/>
     </FileList>
     <OptionList>
         <Option type="disable_insert_pad" value="0"/>

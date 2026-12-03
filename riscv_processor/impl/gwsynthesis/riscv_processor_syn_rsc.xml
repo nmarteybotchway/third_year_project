@@ -1,2 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Module name="top"/>
+<Module name="top" Register="10" Lut="66" T_Register="295(10)" T_Alu="334(0)" T_Lut="1619(66)" T_MULT27X36="2(0)" T_Bsram="131(0)">
+ <SubModule name="uartTransmitter" Register="23" Alu="8" Lut="24" T_Register="23(23)" T_Alu="8(8)" T_Lut="24(24)"/>
+ <SubModule name="uartReceiver" Register="34" Alu="8" Lut="19" T_Register="34(34)" T_Alu="8(8)" T_Lut="19(19)"/>
+ <SubModule name="rxFifo" Register="19" Alu="8" Lut="40" Bsram="1" T_Register="19(19)" T_Alu="8(8)" T_Lut="40(40)" T_Bsram="1(1)"/>
+ <SubModule name="instructionMemory" Register="2" Lut="87" Bsram="128" T_Register="2(2)" T_Lut="87(87)" T_Bsram="128(128)"/>
+ <SubModule name="cpu" Register="66" Alu="240" Lut="774" Bsram="2" T_Register="207(66)" T_Alu="310(240)" T_Lut="1383(774)" T_MULT27X36="2(0)" T_Bsram="2(2)">
+  <SubModule name="integerAlu" Alu="32" Lut="227" T_Alu="32(32)" T_Lut="227(227)"/>
+  <SubModule name="integerMultiplier" Alu="38" Lut="3" MULT27X36="2" T_Alu="38(38)" T_Lut="3(3)" T_MULT27X36="2(2)"/>
+  <SubModule name="integerDivider" Register="141" Lut="344" T_Register="141(141)" T_Lut="344(344)"/>
+  <SubModule name="loadStoreUnit" Lut="35" T_Lut="35(35)"/>
+ </SubModule>
+</Module>

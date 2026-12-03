@@ -27,6 +27,14 @@ COCOTB_TOPLEVEL = top
 VERILOG_INCLUDE_DIRS = $(CURDIR)/../src
 CUSTOM_COMPILE_DEPS += Makefile
 
+# Testbenches load their own programs unless a startup image is supplied.
+MEM_INIT_FILE ?=
+ifeq ($(COCOTB_TOPLEVEL),top)
+ifeq ($(SIM),verilator)
+COMPILE_ARGS += -GMEM_INIT_FILE='"$(MEM_INIT_FILE)"'
+endif
+endif
+
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,
 # so you can just specify the module name without the .py extension.
